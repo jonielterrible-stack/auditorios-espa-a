@@ -7,6 +7,8 @@ const base=document.getElementById('open').href, p=new URLSearchParams(location.
 const storageKey='auditorios_private_access_v1'; let key='', persisted=false;
 const valid=k=>/^[A-Za-z0-9_-]{32,100}$/.test(k||'');
 const incoming=new URLSearchParams(location.hash.slice(1)).get('acceso');
+// También permite abrir el enlace privado en una pestaña que ya mostraba el acceso.
+window.addEventListener('hashchange',()=>{if(valid(new URLSearchParams(location.hash.slice(1)).get('acceso')))location.reload();});
 try{if(valid(incoming)){localStorage.setItem(storageKey,incoming);persisted=localStorage.getItem(storageKey)===incoming;}else{key=localStorage.getItem(storageKey)||'';persisted=valid(key)}}catch{}
 if(valid(incoming)){key=incoming;if(persisted)history.replaceState(null,'',location.pathname+location.search);}
 if(!valid(key))key='';
