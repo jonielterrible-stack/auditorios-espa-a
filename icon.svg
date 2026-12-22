@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="100%" stop-color="#1E40AF"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <!-- Architectural auditorium arch & acoustic tiers -->
+  <path d="M120 356 V236 C120 160.88 180.88 100 256 100 C331.12 100 392 160.88 392 236 V356" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/>
+  <path d="M172 356 V240 C172 193.61 209.61 156 256 156 C302.39 156 340 193.61 340 240 V356" fill="none" stroke="#BFDBFE" stroke-width="18" stroke-linecap="round"/>
+  <path d="M220 356 V246 C220 226.12 236.12 210 256 210 C275.88 210 292 226.12 292 246 V356" fill="#FFFFFF"/>
+  <!-- Stage baseline & seating steps -->
+  <line x1="96" y1="364" x2="416" y2="364" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/>
+  <line x1="144" y1="406" x2="368" y2="406" stroke="#93C5FD" stroke-width="16" stroke-linecap="round"/>
+</svg>

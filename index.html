@@ -4,120 +4,356 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Auditorios España</title>
-  <meta name="description" content="Gestión compartida de auditorios y calendario de actuaciones en España con Firebase y soporte PWA." />
+  <meta name="description" content="Gestión compartida de auditorios, tarifas, aforos y calendario de actuaciones en España con Firebase y soporte PWA." />
   <meta name="theme-color" content="#1e40af" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Auditorios" />
   <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'DM Sans', system-ui, sans-serif; }
-    h1, h2, h3, .font-display { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+    body { font-family: 'DM Sans', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+    h1, h2, h3, h4, .font-display { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
     .font-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
     .pb-safe { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
   </style>
 </head>
-<body class="bg-[#f8f9fb] text-slate-900 min-h-screen antialiased">
+<body class="bg-[#f8f9fb] text-slate-900 min-h-screen antialiased selection:bg-blue-100 selection:text-blue-900">
 
   <div id="app-root" class="min-h-screen flex flex-col items-center justify-center p-6">
     <div class="h-9 w-9 animate-spin rounded-full border-2 border-slate-200 border-t-[#1e40af]"></div>
     <p class="mt-3 text-sm font-medium text-slate-600">Cargando Auditorios España...</p>
   </div>
 
-  <!-- Contenedor de toasts -->
-  <div id="toast-root" class="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-4 md:bottom-6 md:items-end"></div>
-
-  <!-- Contenedor de modales -->
+  <!-- Modales (z-40) -->
   <div id="modal-root"></div>
+
+  <!-- Toasts SIEMPRE por encima de cualquier modal (z-[90]) -->
+  <div id="toast-root" aria-live="polite" class="pointer-events-none fixed inset-x-0 bottom-20 z-[90] flex flex-col items-center gap-2 px-4 md:bottom-6 md:items-end md:px-6"></div>
 
   <script type="module">
     // =========================================================================
-    // CONFIGURACIÓN DE FIREBASE (pega aquí los datos de tu proyecto si creas otro)
+    // CONFIGURACIÓN DE FIREBASE (pega aquí tus datos si cambias de proyecto)
     // =========================================================================
     const FIREBASE_CONFIG = {
-      projectId: "phrasal-segment-p3kqt",
-      appId: "1:767039104688:web:f6b9521056f70c9be57d75",
       apiKey: "AIzaSyD9ldlL2MQD7IYwE2mBTIKJfCeSryiDkW4",
       authDomain: "phrasal-segment-p3kqt.firebaseapp.com",
-      firestoreDatabaseId: "ai-studio-a1ec8291-a414-436a-9874-34fa3da9b3c2",
+      projectId: "phrasal-segment-p3kqt",
       storageBucket: "phrasal-segment-p3kqt.firebasestorage.app",
-      messagingSenderId: "767039104688"
+      messagingSenderId: "767039104688",
+      appId: "1:767039104688:web:f6b9521056f70c9be57d75"
     };
+    // IMPORTANTE: ID exacto de tu base de datos Firestore
+    const FIRESTORE_DATABASE_ID = "ai-studio-a1ec8291-a414-436a-9874-34fa3da9b3c2";
     const BOOTSTRAP_ADMIN_EMAIL = "vinadeliaa13@gmail.com";
 
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-    import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
     import {
-      collection, deleteDoc, doc, getDoc, getFirestore, limit, onSnapshot, query,
-      runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch
+      getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut
+    } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+    import {
+      collection, deleteDoc, doc, getDoc, getDocFromServer, getFirestore,
+      limit, onSnapshot, query, runTransaction, serverTimestamp,
+      setDoc, updateDoc, writeBatch
     } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
     const app = initializeApp(FIREBASE_CONFIG);
-    const db = getFirestore(app, FIREBASE_CONFIG.firestoreDatabaseId || undefined);
+    const db = getFirestore(app, FIRESTORE_DATABASE_ID);
     const auth = getAuth(app);
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
 
+    // Comprobación inicial de conectividad con Firestore
+    getDocFromServer(doc(db, "test", "connection")).catch((err) => {
+      if (err && String(err.message || "").includes("the client is offline")) {
+        toast("Sin conexión con la base de datos Firebase. Revisa tu conexión o configuración.", "error");
+      }
+    });
+
     // Registrar Service Worker para PWA
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch(() => {});
+        navigator.serviceWorker.register("./sw.js").catch((err) => {
+          console.warn("SW no registrado:", err);
+        });
       });
     }
 
-    // Catálogo compacto de municipios de España para autocompletado
+    // Gestión de instalación PWA
+    let deferredInstallPrompt = null;
+    const isStandalone = () =>
+      window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    const isIOS = () => /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      updateInstallButtons();
+    });
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      updateInstallButtons();
+      toast("Aplicación instalada correctamente.");
+    });
+
+    function updateInstallButtons() {
+      document.querySelectorAll("[data-install-btn]").forEach((btn) => {
+        if (isStandalone()) {
+          btn.classList.add("hidden");
+        } else if (deferredInstallPrompt) {
+          btn.classList.remove("hidden");
+          btn.textContent = "Instalar app";
+        } else if (isIOS()) {
+          btn.classList.remove("hidden");
+          btn.textContent = "Instalar en iPhone";
+        } else {
+          btn.classList.add("hidden");
+        }
+      });
+    }
+
+    async function handleInstallClick() {
+      if (deferredInstallPrompt) {
+        await deferredInstallPrompt.prompt();
+        const { outcome } = await deferredInstallPrompt.userChoice;
+        if (outcome === "accepted") deferredInstallPrompt = null;
+        updateInstallButtons();
+      } else if (isIOS()) {
+        openInfoModal(
+          "Instalar en iPhone o iPad",
+          `<ol class="space-y-2.5 text-sm text-slate-600 leading-relaxed">
+            <li>1. Pulsa el botón <strong class="text-slate-900">Compartir</strong> en Safari.</li>
+            <li>2. Baja y elige <strong class="text-slate-900">Añadir a pantalla de inicio</strong>.</li>
+            <li>3. Confirma pulsando <strong class="text-slate-900">Añadir</strong>.</li>
+          </ol>`
+        );
+      }
+    }
+
+    // =========================================================================
+    // CATÁLOGO COMPLETO DE CCAA Y MUNICIPIOS DE ESPAÑA (idéntico a la app principal)
+    // =========================================================================
     const CCAA_LIST = [
       "Andalucía","Aragón","Asturias","Cantabria","Castilla y León","Castilla-La Mancha",
       "Cataluña","Ceuta","Comunidad de Madrid","Comunidad Valenciana","Extremadura",
       "Galicia","Islas Baleares","Islas Canarias","La Rioja","Melilla","Navarra",
       "País Vasco","Región de Murcia"
     ];
-    const MUNICIPIOS = [
-      ["Madrid","Madrid","Comunidad de Madrid"],["Barcelona","Barcelona","Cataluña"],
-      ["Valencia","Valencia","Comunidad Valenciana"],["Sevilla","Sevilla","Andalucía"],
-      ["Zaragoza","Zaragoza","Aragón"],["Málaga","Málaga","Andalucía"],
-      ["Murcia","Murcia","Región de Murcia"],["Palma","Islas Baleares","Islas Baleares"],
-      ["Las Palmas de Gran Canaria","Las Palmas","Islas Canarias"],["Bilbao","Vizcaya","País Vasco"],
-      ["Alicante","Alicante","Comunidad Valenciana"],["Córdoba","Córdoba","Andalucía"],
-      ["Valladolid","Valladolid","Castilla y León"],["Vigo","Pontevedra","Galicia"],
-      ["Gijón","Asturias","Asturias"],["Granada","Granada","Andalucía"],
-      ["A Coruña","A Coruña","Galicia"],["Vitoria-Gasteiz","Álava","País Vasco"],
-      ["Elche","Alicante","Comunidad Valenciana"],["Oviedo","Asturias","Asturias"],
-      ["Cartagena","Murcia","Región de Murcia"],["Jerez de la Frontera","Cádiz","Andalucía"],
-      ["Pamplona","Navarra","Navarra"],["Almería","Almería","Andalucía"],
-      ["San Sebastián","Guipúzcoa","País Vasco"],["Burgos","Burgos","Castilla y León"],
-      ["Santander","Cantabria","Cantabria"],["Castellón de la Plana","Castellón","Comunidad Valenciana"],
-      ["Albacete","Albacete","Castilla-La Mancha"],["Logroño","La Rioja","La Rioja"],
-      ["Badajoz","Badajoz","Extremadura"],["Salamanca","Salamanca","Castilla y León"],
-      ["Huelva","Huelva","Andalucía"],["Lleida","Lleida","Cataluña"],
-      ["Tarragona","Tarragona","Cataluña"],["León","León","Castilla y León"],
-      ["Cádiz","Cádiz","Andalucía"],["Jaén","Jaén","Andalucía"],
-      ["Ourense","Ourense","Galicia"],["Girona","Girona","Cataluña"],
-      ["Lugo","Lugo","Galicia"],["Santiago de Compostela","A Coruña","Galicia"],
-      ["Cáceres","Cáceres","Extremadura"],["Toledo","Toledo","Castilla-La Mancha"],
-      ["Guadalajara","Guadalajara","Castilla-La Mancha"],["Cuenca","Cuenca","Castilla-La Mancha"],
-      ["Ciudad Real","Ciudad Real","Castilla-La Mancha"],["Pontevedra","Pontevedra","Galicia"],
-      ["Palencia","Palencia","Castilla y León"],["Segovia","Segovia","Castilla y León"],
-      ["Ávila","Ávila","Castilla y León"],["Soria","Soria","Castilla y León"],
-      ["Zamora","Zamora","Castilla y León"],["Huesca","Huesca","Aragón"],
-      ["Teruel","Teruel","Aragón"],["Mérida","Badajoz","Extremadura"],
-      ["Santa Cruz de Tenerife","Santa Cruz de Tenerife","Islas Canarias"],
-      ["Ceuta","Ceuta","Ceuta"],["Melilla","Melilla","Melilla"]
-    ];
 
-    // Estado global
+    const MUNICIPIOS = [
+      // Andalucía
+      ["Almería","Almería","Andalucía"],["Roquetas de Mar","Almería","Andalucía"],
+      ["El Ejido","Almería","Andalucía"],["Níjar","Almería","Andalucía"],
+      ["Adra","Almería","Andalucía"],["Vícar","Almería","Andalucía"],
+      ["Cádiz","Cádiz","Andalucía"],["Jerez de la Frontera","Cádiz","Andalucía"],
+      ["Algeciras","Cádiz","Andalucía"],["San Fernando","Cádiz","Andalucía"],
+      ["El Puerto de Santa María","Cádiz","Andalucía"],["Chiclana de la Frontera","Cádiz","Andalucía"],
+      ["Sanlúcar de Barrameda","Cádiz","Andalucía"],["La Línea de la Concepción","Cádiz","Andalucía"],
+      ["Puerto Real","Cádiz","Andalucía"],["Rota","Cádiz","Andalucía"],
+      ["Córdoba","Córdoba","Andalucía"],["Lucena","Córdoba","Andalucía"],
+      ["Puente Genil","Córdoba","Andalucía"],["Montilla","Córdoba","Andalucía"],
+      ["Priego de Córdoba","Córdoba","Andalucía"],["Cabra","Córdoba","Andalucía"],
+      ["Granada","Granada","Andalucía"],["Motril","Granada","Andalucía"],
+      ["Almuñécar","Granada","Andalucía"],["Armilla","Granada","Andalucía"],
+      ["Baza","Granada","Andalucía"],["Guadix","Granada","Andalucía"],
+      ["Loja","Granada","Andalucía"],
+      ["Huelva","Huelva","Andalucía"],["Lepe","Huelva","Andalucía"],
+      ["Almonte","Huelva","Andalucía"],["Moguer","Huelva","Andalucía"],
+      ["Isla Cristina","Huelva","Andalucía"],
+      ["Jaén","Jaén","Andalucía"],["Linares","Jaén","Andalucía"],
+      ["Andújar","Jaén","Andalucía"],["Úbeda","Jaén","Andalucía"],
+      ["Baeza","Jaén","Andalucía"],["Alcalá la Real","Jaén","Andalucía"],
+      ["Málaga","Málaga","Andalucía"],["Marbella","Málaga","Andalucía"],
+      ["Vélez-Málaga","Málaga","Andalucía"],["Mijas","Málaga","Andalucía"],
+      ["Fuengirola","Málaga","Andalucía"],["Torremolinos","Málaga","Andalucía"],
+      ["Benalmádena","Málaga","Andalucía"],["Estepona","Málaga","Andalucía"],
+      ["Antequera","Málaga","Andalucía"],["Ronda","Málaga","Andalucía"],
+      ["Nerja","Málaga","Andalucía"],
+      ["Sevilla","Sevilla","Andalucía"],["Dos Hermanas","Sevilla","Andalucía"],
+      ["Alcalá de Guadaíra","Sevilla","Andalucía"],["Utrera","Sevilla","Andalucía"],
+      ["Mairena del Aljarafe","Sevilla","Andalucía"],["Écija","Sevilla","Andalucía"],
+      ["Carmona","Sevilla","Andalucía"],["Osuna","Sevilla","Andalucía"],
+      // Aragón
+      ["Huesca","Huesca","Aragón"],["Monzón","Huesca","Aragón"],
+      ["Barbastro","Huesca","Aragón"],["Jaca","Huesca","Aragón"],
+      ["Fraga","Huesca","Aragón"],
+      ["Teruel","Teruel","Aragón"],["Alcañiz","Teruel","Aragón"],
+      ["Andorra","Teruel","Aragón"],
+      ["Zaragoza","Zaragoza","Aragón"],["Calatayud","Zaragoza","Aragón"],
+      ["Utebo","Zaragoza","Aragón"],["Ejea de los Caballeros","Zaragoza","Aragón"],
+      ["Tarazona","Zaragoza","Aragón"],
+      // Asturias
+      ["Oviedo","Asturias","Asturias"],["Gijón","Asturias","Asturias"],
+      ["Avilés","Asturias","Asturias"],["Siero","Asturias","Asturias"],
+      ["Langreo","Asturias","Asturias"],["Mieres","Asturias","Asturias"],
+      ["Castrillón","Asturias","Asturias"],["Llanes","Asturias","Asturias"],
+      ["Villaviciosa","Asturias","Asturias"],
+      // Cantabria
+      ["Santander","Cantabria","Cantabria"],["Torrelavega","Cantabria","Cantabria"],
+      ["Castro-Urdiales","Cantabria","Cantabria"],["Camargo","Cantabria","Cantabria"],
+      ["Piélagos","Cantabria","Cantabria"],["Laredo","Cantabria","Cantabria"],
+      ["Santoña","Cantabria","Cantabria"],["Reinosa","Cantabria","Cantabria"],
+      // Castilla y León
+      ["Ávila","Ávila","Castilla y León"],["Arévalo","Ávila","Castilla y León"],
+      ["Arenas de San Pedro","Ávila","Castilla y León"],
+      ["Burgos","Burgos","Castilla y León"],["Miranda de Ebro","Burgos","Castilla y León"],
+      ["Aranda de Duero","Burgos","Castilla y León"],
+      ["León","León","Castilla y León"],["Ponferrada","León","Castilla y León"],
+      ["San Andrés del Rabanedo","León","Castilla y León"],["Astorga","León","Castilla y León"],
+      ["La Bañeza","León","Castilla y León"],
+      ["Palencia","Palencia","Castilla y León"],["Guardo","Palencia","Castilla y León"],
+      ["Aguilar de Campoo","Palencia","Castilla y León"],
+      ["Salamanca","Salamanca","Castilla y León"],["Béjar","Salamanca","Castilla y León"],
+      ["Ciudad Rodrigo","Salamanca","Castilla y León"],["Santa Marta de Tormes","Salamanca","Castilla y León"],
+      ["Segovia","Segovia","Castilla y León"],["El Espinar","Segovia","Castilla y León"],
+      ["Cuéllar","Segovia","Castilla y León"],
+      ["Soria","Soria","Castilla y León"],["Almazán","Soria","Castilla y León"],
+      ["El Burgo de Osma","Soria","Castilla y León"],
+      ["Valladolid","Valladolid","Castilla y León"],["Laguna de Duero","Valladolid","Castilla y León"],
+      ["Medina del Campo","Valladolid","Castilla y León"],["Arroyo de la Encomienda","Valladolid","Castilla y León"],
+      ["Tordesillas","Valladolid","Castilla y León"],
+      ["Zamora","Zamora","Castilla y León"],["Benavente","Zamora","Castilla y León"],
+      ["Toro","Zamora","Castilla y León"],
+      // Castilla-La Mancha
+      ["Albacete","Albacete","Castilla-La Mancha"],["Hellín","Albacete","Castilla-La Mancha"],
+      ["Villarrobledo","Albacete","Castilla-La Mancha"],["Almansa","Albacete","Castilla-La Mancha"],
+      ["Ciudad Real","Ciudad Real","Castilla-La Mancha"],["Puertollano","Ciudad Real","Castilla-La Mancha"],
+      ["Tomelloso","Ciudad Real","Castilla-La Mancha"],["Alcázar de San Juan","Ciudad Real","Castilla-La Mancha"],
+      ["Valdepeñas","Ciudad Real","Castilla-La Mancha"],["Manzanares","Ciudad Real","Castilla-La Mancha"],
+      ["Cuenca","Cuenca","Castilla-La Mancha"],["Tarancón","Cuenca","Castilla-La Mancha"],
+      ["Guadalajara","Guadalajara","Castilla-La Mancha"],["Azuqueca de Henares","Guadalajara","Castilla-La Mancha"],
+      ["Toledo","Toledo","Castilla-La Mancha"],["Talavera de la Reina","Toledo","Castilla-La Mancha"],
+      ["Illescas","Toledo","Castilla-La Mancha"],["Seseña","Toledo","Castilla-La Mancha"],
+      ["Torrijos","Toledo","Castilla-La Mancha"],
+      // Cataluña
+      ["Barcelona","Barcelona","Cataluña"],["L'Hospitalet de Llobregat","Barcelona","Cataluña"],
+      ["Terrassa","Barcelona","Cataluña"],["Badalona","Barcelona","Cataluña"],
+      ["Sabadell","Barcelona","Cataluña"],["Mataró","Barcelona","Cataluña"],
+      ["Santa Coloma de Gramenet","Barcelona","Cataluña"],["Sant Cugat del Vallès","Barcelona","Cataluña"],
+      ["Cornellà de Llobregat","Barcelona","Cataluña"],["Manresa","Barcelona","Cataluña"],
+      ["Granollers","Barcelona","Cataluña"],["Vic","Barcelona","Cataluña"],
+      ["Vilanova i la Geltrú","Barcelona","Cataluña"],["Sitges","Barcelona","Cataluña"],
+      ["Girona","Girona","Cataluña"],["Figueres","Girona","Cataluña"],
+      ["Blanes","Girona","Cataluña"],["Lloret de Mar","Girona","Cataluña"],
+      ["Olot","Girona","Cataluña"],
+      ["Lleida","Lleida","Cataluña"],["Tàrrega","Lleida","Cataluña"],
+      ["Balaguer","Lleida","Cataluña"],
+      ["Tarragona","Tarragona","Cataluña"],["Reus","Tarragona","Cataluña"],
+      ["Tortosa","Tarragona","Cataluña"],["Cambrils","Tarragona","Cataluña"],
+      ["Salou","Tarragona","Cataluña"],
+      // Comunidad de Madrid
+      ["Madrid","Madrid","Comunidad de Madrid"],["Móstoles","Madrid","Comunidad de Madrid"],
+      ["Alcalá de Henares","Madrid","Comunidad de Madrid"],["Fuenlabrada","Madrid","Comunidad de Madrid"],
+      ["Leganés","Madrid","Comunidad de Madrid"],["Getafe","Madrid","Comunidad de Madrid"],
+      ["Alcorcón","Madrid","Comunidad de Madrid"],["Torrejón de Ardoz","Madrid","Comunidad de Madrid"],
+      ["Parla","Madrid","Comunidad de Madrid"],["Alcobendas","Madrid","Comunidad de Madrid"],
+      ["Las Rozas de Madrid","Madrid","Comunidad de Madrid"],["San Sebastián de los Reyes","Madrid","Comunidad de Madrid"],
+      ["Pozuelo de Alarcón","Madrid","Comunidad de Madrid"],["Rivas-Vaciamadrid","Madrid","Comunidad de Madrid"],
+      ["Coslada","Madrid","Comunidad de Madrid"],["Valdemoro","Madrid","Comunidad de Madrid"],
+      ["Majadahonda","Madrid","Comunidad de Madrid"],["Collado Villalba","Madrid","Comunidad de Madrid"],
+      ["Aranjuez","Madrid","Comunidad de Madrid"],["San Lorenzo de El Escorial","Madrid","Comunidad de Madrid"],
+      ["Boadilla del Monte","Madrid","Comunidad de Madrid"],["Tres Cantos","Madrid","Comunidad de Madrid"],
+      ["Colmenar Viejo","Madrid","Comunidad de Madrid"],["Arganda del Rey","Madrid","Comunidad de Madrid"],
+      ["Pinto","Madrid","Comunidad de Madrid"],
+      // Comunidad Valenciana
+      ["Alicante","Alicante","Comunidad Valenciana"],["Elche","Alicante","Comunidad Valenciana"],
+      ["Torrevieja","Alicante","Comunidad Valenciana"],["Orihuela","Alicante","Comunidad Valenciana"],
+      ["Benidorm","Alicante","Comunidad Valenciana"],["Alcoy","Alicante","Comunidad Valenciana"],
+      ["Elda","Alicante","Comunidad Valenciana"],["San Vicente del Raspeig","Alicante","Comunidad Valenciana"],
+      ["Dénia","Alicante","Comunidad Valenciana"],["Altea","Alicante","Comunidad Valenciana"],
+      ["Calpe","Alicante","Comunidad Valenciana"],
+      ["Castellón de la Plana","Castellón","Comunidad Valenciana"],["Vila-real","Castellón","Comunidad Valenciana"],
+      ["Burriana","Castellón","Comunidad Valenciana"],["Benicàssim","Castellón","Comunidad Valenciana"],
+      ["Vinaròs","Castellón","Comunidad Valenciana"],["Peñíscola","Castellón","Comunidad Valenciana"],
+      ["Valencia","Valencia","Comunidad Valenciana"],["Torrent","Valencia","Comunidad Valenciana"],
+      ["Gandia","Valencia","Comunidad Valenciana"],["Paterna","Valencia","Comunidad Valenciana"],
+      ["Sagunto","Valencia","Comunidad Valenciana"],["Alzira","Valencia","Comunidad Valenciana"],
+      ["Mislata","Valencia","Comunidad Valenciana"],["Ontinyent","Valencia","Comunidad Valenciana"],
+      ["Xàtiva","Valencia","Comunidad Valenciana"],["Llíria","Valencia","Comunidad Valenciana"],
+      ["Cullera","Valencia","Comunidad Valenciana"],
+      // Extremadura
+      ["Badajoz","Badajoz","Extremadura"],["Mérida","Badajoz","Extremadura"],
+      ["Don Benito","Badajoz","Extremadura"],["Almendralejo","Badajoz","Extremadura"],
+      ["Villanueva de la Serena","Badajoz","Extremadura"],["Zafra","Badajoz","Extremadura"],
+      ["Cáceres","Cáceres","Extremadura"],["Plasencia","Cáceres","Extremadura"],
+      ["Navalmoral de la Mata","Cáceres","Extremadura"],["Trujillo","Cáceres","Extremadura"],
+      // Galicia
+      ["A Coruña","A Coruña","Galicia"],["Santiago de Compostela","A Coruña","Galicia"],
+      ["Ferrol","A Coruña","Galicia"],["Narón","A Coruña","Galicia"],
+      ["Carballo","A Coruña","Galicia"],
+      ["Lugo","Lugo","Galicia"],["Monforte de Lemos","Lugo","Galicia"],
+      ["Viveiro","Lugo","Galicia"],
+      ["Ourense","Ourense","Galicia"],["Verín","Ourense","Galicia"],
+      ["O Carballiño","Ourense","Galicia"],
+      ["Pontevedra","Pontevedra","Galicia"],["Vigo","Pontevedra","Galicia"],
+      ["Vilagarcía de Arousa","Pontevedra","Galicia"],["Redondela","Pontevedra","Galicia"],
+      ["Lalín","Pontevedra","Galicia"],["Cangas","Pontevedra","Galicia"],
+      // Islas Baleares
+      ["Palma","Islas Baleares","Islas Baleares"],["Calvià","Islas Baleares","Islas Baleares"],
+      ["Ibiza","Islas Baleares","Islas Baleares"],["Manacor","Islas Baleares","Islas Baleares"],
+      ["Inca","Islas Baleares","Islas Baleares"],["Mahón","Islas Baleares","Islas Baleares"],
+      ["Ciutadella de Menorca","Islas Baleares","Islas Baleares"],["Santa Eulària des Riu","Islas Baleares","Islas Baleares"],
+      // Islas Canarias
+      ["Las Palmas de Gran Canaria","Las Palmas","Islas Canarias"],["Telde","Las Palmas","Islas Canarias"],
+      ["Arrecife","Las Palmas","Islas Canarias"],["Puerto del Rosario","Las Palmas","Islas Canarias"],
+      ["San Bartolomé de Tirajana","Las Palmas","Islas Canarias"],
+      ["Santa Cruz de Tenerife","Santa Cruz de Tenerife","Islas Canarias"],
+      ["San Cristóbal de La Laguna","Santa Cruz de Tenerife","Islas Canarias"],
+      ["Arona","Santa Cruz de Tenerife","Islas Canarias"],["Adeje","Santa Cruz de Tenerife","Islas Canarias"],
+      ["Puerto de la Cruz","Santa Cruz de Tenerife","Islas Canarias"],
+      ["Santa Cruz de La Palma","Santa Cruz de Tenerife","Islas Canarias"],
+      // La Rioja
+      ["Logroño","La Rioja","La Rioja"],["Calahorra","La Rioja","La Rioja"],
+      ["Arnedo","La Rioja","La Rioja"],["Haro","La Rioja","La Rioja"],
+      // Navarra
+      ["Pamplona","Navarra","Navarra"],["Tudela","Navarra","Navarra"],
+      ["Barañáin","Navarra","Navarra"],["Estella-Lizarra","Navarra","Navarra"],
+      ["Tafalla","Navarra","Navarra"],
+      // País Vasco
+      ["Bilbao","Vizcaya","País Vasco"],["Barakaldo","Vizcaya","País Vasco"],
+      ["Getxo","Vizcaya","País Vasco"],["Portugalete","Vizcaya","País Vasco"],
+      ["Durango","Vizcaya","País Vasco"],
+      ["San Sebastián","Guipúzcoa","País Vasco"],["Irun","Guipúzcoa","País Vasco"],
+      ["Errenteria","Guipúzcoa","País Vasco"],["Eibar","Guipúzcoa","País Vasco"],
+      ["Zarautz","Guipúzcoa","País Vasco"],
+      ["Vitoria-Gasteiz","Álava","País Vasco"],["Llodio","Álava","País Vasco"],
+      // Región de Murcia
+      ["Murcia","Murcia","Región de Murcia"],["Cartagena","Murcia","Región de Murcia"],
+      ["Lorca","Murcia","Región de Murcia"],["Molina de Segura","Murcia","Región de Murcia"],
+      ["Yecla","Murcia","Región de Murcia"],["Águilas","Murcia","Región de Murcia"],
+      ["Cieza","Murcia","Región de Murcia"],["Caravaca de la Cruz","Murcia","Región de Murcia"],
+      // Ciudades Autónomas
+      ["Ceuta","Ceuta","Ceuta"],["Melilla","Melilla","Melilla"]
+    ].map(([municipio, provincia, ccaa]) => ({ municipio, provincia, ccaa }));
+
+    const ESTADOS = ["Pendiente", "Confirmada", "Cancelada", "Realizada"];
+    const ESTADO_STYLE = {
+      Confirmada: { bar: "bg-emerald-600", text: "text-emerald-700" },
+      Pendiente: { bar: "bg-amber-500", text: "text-amber-700" },
+      Cancelada: { bar: "bg-red-600", text: "text-red-700" },
+      Realizada: { bar: "bg-slate-400", text: "text-slate-600" }
+    };
+    const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+    const EMAIL_REGEX = /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/;
+
+    // =========================================================================
+    // ESTADO GLOBAL
+    // =========================================================================
+    const todayIso = () => new Date().toISOString().slice(0, 10);
     const state = {
       user: null,
       authReady: false,
       checking: false,
       authorized: false,
       isAdmin: false,
+      online: navigator.onLine,
+      loadingData: false,
       tab: "auditorios",
       calMode: "calendario",
       auditorios: [],
@@ -126,20 +362,36 @@
       search: "",
       fCcaa: "",
       fMunicipio: "",
+      fLocalidad: "",
       fEstado: "Todas",
       cursorYear: new Date().getFullYear(),
       cursorMonth: new Date().getMonth(),
-      selectedDay: new Date().toISOString().slice(0, 10),
+      selectedDay: todayIso(),
+      pendingAudImport: [],
+      pendingAudFile: "",
+      pendingActImport: [],
+      pendingActFile: "",
       unsubs: []
     };
 
+    window.addEventListener("online", () => { state.online = true; updateOfflineBanner(); });
+    window.addEventListener("offline", () => { state.online = false; updateOfflineBanner(); });
+
+    function updateOfflineBanner() {
+      const b = document.getElementById("offline-banner");
+      if (!b) return;
+      b.classList.toggle("hidden", state.online);
+    }
+
+    // Utilidades
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const norm = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-    const num = (v) => {
-      if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : 0;
+    const slugify = (s) => (norm(s).replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64)) || "item";
+    const clampNum = (v, max) => {
+      if (typeof v === "number" && Number.isFinite(v)) return Math.min(max, Math.max(0, v));
       const cleaned = String(v ?? "").replace(/[€$\s]/g, "").replace(/\.(?=\d{3}(?:[,.]|$))/g, "").replace(",", ".");
       const p = parseFloat(cleaned);
-      return Number.isFinite(p) && p >= 0 ? p : 0;
+      return Number.isFinite(p) ? Math.min(max, Math.max(0, p)) : 0;
     };
     const eur = (n) => n > 0 ? new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n) : "—";
     const fmtInt = (n) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(n || 0);
@@ -148,22 +400,74 @@
       const [y, m, d] = iso.split("-").map(Number);
       return new Intl.DateTimeFormat("es-ES", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(y, m - 1, d));
     };
+    const fmtTimestamp = (ts) => {
+      if (!ts || typeof ts.toDate !== "function") return "Recién guardado";
+      return new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(ts.toDate());
+    };
+    const toIso = (y, m, d) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+    function formatFirebaseError(err, fallback = "Error al conectar con Firebase.") {
+      const code = err?.code || "";
+      const msg = String(err?.message || "");
+      console.error("Firebase error:", code, err);
+      if (code === "permission-denied" || msg.includes("Missing or insufficient permissions")) {
+        return "Permiso denegado por las reglas de Firestore (permission-denied). Comprueba que tu correo esté autorizado y que las reglas estén actualizadas.";
+      }
+      if (code === "unauthenticated") {
+        return "Tu sesión ha caducado. Vuelve a iniciar sesión con Google.";
+      }
+      if (code === "unavailable" || msg.includes("offline")) {
+        return "Sin conexión con Firebase Firestore. Comprueba tu red e inténtalo de nuevo.";
+      }
+      if (code === "resource-exhausted") {
+        return "Se ha superado la cuota diaria gratuita de Firebase Firestore.";
+      }
+      if (code === "invalid-argument") {
+        return "Datos no válidos rechazados por Firestore (invalid-argument). Revisa los campos del formulario.";
+      }
+      if (code === "not-found") {
+        return `No se encontró la base de datos "${FIRESTORE_DATABASE_ID}". Comprueba el databaseId en Firebase Console.`;
+      }
+      if (code === "auth/unauthorized-domain") {
+        return "Este dominio no está autorizado en Firebase Authentication → Authorized domains. Añade tu dominio de GitHub Pages.";
+      }
+      if (code === "auth/popup-blocked") {
+        return "El navegador bloqueó la ventana de Google. Permite ventanas emergentes e inténtalo de nuevo.";
+      }
+      return code ? `${fallback} (${code})` : fallback;
+    }
 
     function toast(text, type = "success") {
       const root = document.getElementById("toast-root");
+      if (!root) return;
       const el = document.createElement("div");
-      const border = type === "error" ? "border-red-200" : type === "warning" ? "border-amber-200" : "border-emerald-200";
-      el.className = `pointer-events-auto flex w-full max-w-sm items-center gap-2 rounded-xl border ${border} bg-white px-4 py-3 text-sm font-medium text-slate-900 shadow-lg`;
-      el.textContent = text;
+      const styles = {
+        success: "border-emerald-200 text-slate-900",
+        error: "border-red-300 text-red-900",
+        warning: "border-amber-200 text-amber-900",
+        info: "border-blue-200 text-slate-900"
+      };
+      el.setAttribute("role", "status");
+      el.className = `pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 text-sm font-medium shadow-xl ${styles[type] || styles.info}`;
+      const span = document.createElement("span");
+      span.className = "flex-1 leading-snug";
+      span.textContent = text;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "shrink-0 rounded-lg px-1.5 py-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700";
+      close.textContent = "✕";
+      close.onclick = () => el.remove();
+      el.append(span, close);
       root.appendChild(el);
-      setTimeout(() => el.remove(), 4200);
+      setTimeout(() => { if (el.isConnected) el.remove(); }, type === "error" ? 7000 : 4500);
     }
 
     function clearSubscriptions() {
-      state.unsubs.forEach((fn) => fn());
+      state.unsubs.forEach((fn) => { try { fn(); } catch {} });
       state.unsubs = [];
     }
 
+    // CSV Parser & Exporter
     function parseCsv(text) {
       const clean = text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
       const firstLine = clean.split("\n")[0] || "";
@@ -201,6 +505,24 @@
       return "";
     }
 
+    function normalizeDateIso(input) {
+      const s = String(input || "").trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      const es = s.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/);
+      if (es) return `${es[3]}-${es[2].padStart(2, "0")}-${es[1].padStart(2, "0")}`;
+      const ymd = s.match(/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/);
+      if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, "0")}-${ymd[3].padStart(2, "0")}`;
+      return "";
+    }
+
+    function normalizeEstado(input) {
+      const n = norm(input);
+      if (n.includes("confirm")) return "Confirmada";
+      if (n.includes("cancel")) return "Cancelada";
+      if (n.includes("realiz") || n.includes("hech") || n.includes("complet")) return "Realizada";
+      return "Pendiente";
+    }
+
     function exportCsv(filename, headers, rows) {
       const escCell = (v) => {
         const s = String(v ?? "");
@@ -210,287 +532,929 @@
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
       a.download = filename;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
     }
+
+    const KNOWN_AUD_KEYS = new Set([
+      "id","nombre","auditorio","nombre auditorio","ccaa","comunidad","comunidad autonoma",
+      "provincia","municipio","localidad","poblacion","ciudad",
+      "precio hora sin calefaccion","precio hora sin cal","precio/hora sin cal","hora sin calefaccion","hora sin cal",
+      "precio hora con calefaccion","precio hora con cal","precio/hora con cal","hora con calefaccion","hora con cal",
+      "precio total sin calefaccion","precio total sin cal","total sin calefaccion","total sin cal",
+      "precio total con calefaccion","precio total con cal","total con calefaccion","total con cal",
+      "precio hora","precio total","aforo","capacidad","telefono","tel","tlf","email","correo","mail",
+      "web","pagina web","url","observaciones","notas","comentarios","campos personalizados",
+      "ultima actualizacion","actualizado","updatedat","createdat","actualizado por"
+    ]);
 
     function closeModal() {
       document.getElementById("modal-root").innerHTML = "";
     }
 
-    function confirmDialog(title, desc, onYes) {
+    function openInfoModal(title, htmlBody) {
       document.getElementById("modal-root").innerHTML = `
-        <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4" id="modal-bg">
-          <div class="w-full max-w-md rounded-t-3xl bg-white p-6 pb-safe shadow-xl sm:rounded-2xl sm:pb-6">
+        <div class="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/45 backdrop-blur-[2px] sm:items-center sm:p-4" id="m-bg">
+          <div class="w-full max-w-sm rounded-t-3xl bg-white p-6 pb-safe shadow-xl sm:rounded-2xl sm:pb-6" id="m-card">
             <h3 class="font-display text-base font-bold text-slate-900">${esc(title)}</h3>
-            <p class="mt-2 text-sm text-slate-600">${esc(desc)}</p>
-            <div class="mt-6 flex justify-end gap-2">
-              <button type="button" id="m-cancel" class="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700">Cancelar</button>
-              <button type="button" id="m-ok" class="min-h-[44px] rounded-xl bg-red-700 px-4 text-sm font-semibold text-white">Eliminar</button>
+            <div class="mt-3">${htmlBody}</div>
+            <button type="button" id="m-close" class="mt-6 min-h-[44px] w-full rounded-xl bg-[#1e40af] text-sm font-semibold text-white">Entendido</button>
+          </div>
+        </div>`;
+      document.getElementById("m-bg").onclick = closeModal;
+      document.getElementById("m-card").onclick = (e) => e.stopPropagation();
+      document.getElementById("m-close").onclick = closeModal;
+    }
+
+    function confirmDialog(title, desc, confirmLabel, onYes) {
+      document.getElementById("modal-root").innerHTML = `
+        <div class="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/45 backdrop-blur-[2px] sm:items-center sm:p-4" id="m-bg">
+          <div class="w-full max-w-md rounded-t-3xl bg-white p-6 pb-safe shadow-xl sm:rounded-2xl sm:pb-6" id="m-card">
+            <h3 class="font-display text-base font-bold text-slate-900">${esc(title)}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-slate-600">${esc(desc)}</p>
+            <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" id="m-cancel" class="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancelar</button>
+              <button type="button" id="m-ok" class="min-h-[44px] rounded-xl bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800">${esc(confirmLabel)}</button>
             </div>
           </div>
         </div>`;
+      document.getElementById("m-bg").onclick = closeModal;
+      document.getElementById("m-card").onclick = (e) => e.stopPropagation();
       document.getElementById("m-cancel").onclick = closeModal;
-      document.getElementById("m-ok").onclick = async () => { closeModal(); await onYes(); };
+      document.getElementById("m-ok").onclick = async () => {
+        const btn = document.getElementById("m-ok");
+        btn.disabled = true;
+        btn.textContent = "Procesando...";
+        try {
+          await onYes();
+          closeModal();
+        } catch (err) {
+          toast(formatFirebaseError(err, "No se pudo completar la operación."), "error");
+          btn.disabled = false;
+          btn.textContent = confirmLabel;
+        }
+      };
+    }
+
+    // Autocompletado personalizado de municipios (funciona en móvil, tablet y PC)
+    function searchMunicipalities(queryText) {
+      const q = norm(queryText);
+      if (!q) return MUNICIPIOS.slice(0, 8);
+      const starts = [];
+      const contains = [];
+      for (const item of MUNICIPIOS) {
+        const mN = norm(item.municipio);
+        const pN = norm(item.provincia);
+        const cN = norm(item.ccaa);
+        if (mN.startsWith(q)) starts.push(item);
+        else if (mN.includes(q) || pN.includes(q) || cN.includes(q)) contains.push(item);
+        if (starts.length + contains.length >= 12) break;
+      }
+      return [...starts, ...contains].slice(0, 10);
+    }
+
+    function openAuditorioDetailModal(aud) {
+      const related = state.actuaciones
+        .filter((a) => a.auditorioId === aud.id)
+        .sort((a, b) => a.fecha.localeCompare(b.fecha));
+      const locLine = [aud.localidad, aud.municipio, aud.provincia, aud.ccaa]
+        .filter((p, idx, arr) => p && arr.indexOf(p) === idx).join(" · ");
+      const safeWeb = aud.web ? (/^https?:\/\//i.test(aud.web) ? aud.web : `https://${aud.web}`) : "";
+
+      document.getElementById("modal-root").innerHTML = `
+        <div class="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/45 backdrop-blur-[2px] sm:items-center sm:p-4" id="m-bg">
+          <div class="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl" id="m-card">
+            <div class="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
+              <div class="min-w-0">
+                <h2 class="font-display text-lg font-bold text-slate-900 sm:text-xl">${esc(aud.nombre)}</h2>
+                <p class="mt-0.5 text-sm text-slate-600">${esc(locLine)}</p>
+                <p class="mt-1 text-xs text-slate-400">Actualizado: ${esc(fmtTimestamp(aud.updatedAt))}${aud.updatedByEmail ? ` · ${esc(aud.updatedByEmail)}` : ""}</p>
+              </div>
+              <button type="button" id="m-close" aria-label="Cerrar" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+            </div>
+            <div class="flex-1 space-y-5 overflow-y-auto px-5 py-5 text-sm">
+              <div class="grid grid-cols-2 gap-4 border-b border-slate-100 pb-4 sm:grid-cols-5">
+                <div><p class="text-xs text-slate-500">Aforo</p><p class="mt-1 font-mono text-base font-semibold">${aud.aforo > 0 ? fmtInt(aud.aforo) : "—"}</p></div>
+                <div><p class="text-xs text-slate-500">Hora s/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioHoraSinCal)}</p></div>
+                <div><p class="text-xs text-slate-500">Hora c/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioHoraConCal)}</p></div>
+                <div><p class="text-xs text-slate-500">Total s/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioTotalSinCal)}</p></div>
+                <div><p class="text-xs text-slate-500">Total c/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioTotalConCal)}</p></div>
+              </div>
+              ${(aud.telefono || aud.email || safeWeb) ? `
+                <section class="space-y-2">
+                  <h3 class="text-sm font-semibold text-slate-900">Contacto</h3>
+                  <div class="flex flex-wrap gap-2">
+                    ${aud.telefono ? `<a href="tel:${esc(aud.telefono.replace(/\s+/g, ""))}" class="inline-flex min-h-[44px] items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 font-mono text-sm font-medium text-slate-800 hover:bg-slate-100">${esc(aud.telefono)}</a>` : ""}
+                    ${aud.email ? `<a href="mailto:${esc(aud.email)}" class="inline-flex min-h-[44px] items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 hover:bg-slate-100">${esc(aud.email)}</a>` : ""}
+                    ${safeWeb ? `<a href="${esc(safeWeb)}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-[44px] items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-medium text-[#1e40af] hover:bg-blue-50">Abrir web</a>` : ""}
+                  </div>
+                </section>` : ""}
+              ${aud.observaciones ? `<section class="space-y-1"><h3 class="text-sm font-semibold text-slate-900">Observaciones</h3><p class="whitespace-pre-line text-sm leading-relaxed text-slate-700">${esc(aud.observaciones)}</p></section>` : ""}
+              ${(aud.camposPersonalizados && aud.camposPersonalizados.length > 0) ? `
+                <section class="space-y-2">
+                  <h3 class="text-sm font-semibold text-slate-900">Datos adicionales</h3>
+                  <dl class="divide-y divide-slate-100 border-y border-slate-100">
+                    ${aud.camposPersonalizados.map((c) => `<div class="flex items-start justify-between gap-4 py-2 text-sm"><dt class="text-slate-500">${esc(c.clave)}</dt><dd class="text-right font-medium text-slate-900">${esc(c.valor || "—")}</dd></div>`).join("")}
+                  </dl>
+                </section>` : ""}
+              <section class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-semibold text-slate-900">Fechas registradas (${related.length})</h3>
+                  <button type="button" id="d-add-date" class="min-h-[38px] rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-[#1e40af] hover:bg-blue-100">+ Añadir fecha</button>
+                </div>
+                ${related.length === 0 ? `<p class="text-sm text-slate-500">Sin actuaciones programadas en este auditorio.</p>` : `
+                  <ul class="divide-y divide-slate-100 border-y border-slate-100">
+                    ${related.map((ac) => `
+                      <li>
+                        <button type="button" data-d-act="${esc(ac.id)}" class="flex min-h-[50px] w-full items-center justify-between gap-3 py-2 text-left hover:bg-slate-50">
+                          <div class="min-w-0">
+                            <p class="font-mono text-sm font-semibold text-slate-900">${esc(fmtDate(ac.fecha))}${ac.hora ? ` · ${esc(ac.hora)}` : ""}</p>
+                            ${ac.observaciones ? `<p class="truncate text-xs text-slate-500">${esc(ac.observaciones)}</p>` : ""}
+                          </div>
+                          <span class="shrink-0 text-xs font-semibold ${(ESTADO_STYLE[ac.estado] || ESTADO_STYLE.Pendiente).text}">${esc(ac.estado)}</span>
+                        </button>
+                      </li>`).join("")}
+                  </ul>`}
+              </section>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5 pb-safe sm:pb-3.5">
+              <button type="button" id="d-del" class="min-h-[44px] rounded-xl px-3.5 text-sm font-semibold text-red-700 hover:bg-red-50">Eliminar</button>
+              <div class="flex gap-2">
+                <button type="button" id="d-res" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-100">Reservar</button>
+                <button type="button" id="d-edit" class="min-h-[44px] rounded-xl bg-[#1e40af] px-4 text-sm font-semibold text-white hover:bg-[#1d4ed8]">Editar</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+
+      document.getElementById("m-bg").onclick = closeModal;
+      document.getElementById("m-card").onclick = (e) => e.stopPropagation();
+      document.getElementById("m-close").onclick = closeModal;
+      document.getElementById("d-edit").onclick = () => openAuditorioModal(aud);
+      document.getElementById("d-res").onclick = () => openActuacionModal(null, aud.id);
+      document.getElementById("d-add-date").onclick = () => openActuacionModal(null, aud.id);
+      document.querySelectorAll("[data-d-act]").forEach((btn) => {
+        btn.onclick = () => {
+          const ac = state.actuaciones.find((x) => x.id === btn.dataset.dAct);
+          if (ac) openActuacionModal(ac);
+        };
+      });
+      document.getElementById("d-del").onclick = () => deleteAuditorioWithConfirm(aud);
+    }
+
+    function deleteAuditorioWithConfirm(aud) {
+      const related = state.actuaciones.filter((ac) => ac.auditorioId === aud.id);
+      const desc = related.length > 0
+        ? `Se eliminará la ficha del auditorio y ${related.length} actuación(es) asociada(s) del calendario. Esta acción no se puede deshacer.`
+        : "Esta ficha se eliminará de forma permanente para todos los socios.";
+      confirmDialog(`¿Eliminar «${aud.nombre}»?`, desc, "Sí, eliminar", async () => {
+        const batch = writeBatch(db);
+        batch.delete(doc(db, "auditorios", aud.id));
+        related.forEach((ac) => batch.delete(doc(db, "actuaciones", ac.id)));
+        await batch.commit();
+        toast("Auditorio eliminado correctamente.");
+      });
     }
 
     function openAuditorioModal(aud = null) {
       const customRows = aud?.camposPersonalizados?.length ? aud.camposPersonalizados : [];
       document.getElementById("modal-root").innerHTML = `
-        <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4">
-          <form id="aud-form" class="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
-            <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <h2 class="font-display text-lg font-bold">${aud ? "Editar auditorio" : "Nuevo auditorio"}</h2>
-              <button type="button" id="m-close" class="h-10 w-10 rounded-xl text-slate-500 hover:bg-slate-100">✕</button>
+        <div class="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/45 backdrop-blur-[2px] sm:items-center sm:p-4" id="m-bg">
+          <form id="aud-form" novalidate class="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
+            <div class="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 class="font-display text-lg font-bold text-slate-900">${aud ? "Editar auditorio" : "Nuevo auditorio"}</h2>
+                <p class="text-xs text-slate-500">Escribe el municipio o localidad para autocompletar CCAA y provincia.</p>
+              </div>
+              <button type="button" id="m-close" aria-label="Cerrar" class="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
             </div>
-            <div class="flex-1 space-y-4 overflow-y-auto p-5 text-sm">
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Nombre *</label>
-                <input name="nombre" required maxlength="150" value="${esc(aud?.nombre)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" />
-              </div>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div id="aud-scroll" class="flex-1 space-y-5 overflow-y-auto px-5 py-5 text-sm">
+              <div id="aud-error" class="hidden rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"></div>
+
+              <section class="space-y-4">
                 <div>
-                  <label class="mb-1 block text-xs font-medium text-slate-700">Municipio *</label>
-                  <input list="mun-datalist" name="municipio" id="f-mun" required maxlength="120" value="${esc(aud?.municipio)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" />
-                  <datalist id="mun-datalist">${MUNICIPIOS.map(([m]) => `<option value="${esc(m)}">`).join("")}</datalist>
+                  <label class="mb-1.5 block text-xs font-medium text-slate-700">Nombre del auditorio *</label>
+                  <input name="nombre" id="f-nombre" maxlength="150" value="${esc(aud?.nombre)}" placeholder="Ej. Auditorio Manuel de Falla" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3.5 focus:border-[#1e40af] focus:outline-none focus:ring-2 focus:ring-blue-100" />
+                </div>
+
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div class="relative" id="mun-wrap">
+                    <label class="mb-1.5 block text-xs font-medium text-slate-700">Municipio (buscador con autocompletado) *</label>
+                    <input name="municipio" id="f-mun" autocomplete="off" maxlength="120" value="${esc(aud?.municipio)}" placeholder="Escribe ej. Granada, Vigo, Alcoy..." class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3.5 focus:border-[#1e40af] focus:outline-none focus:ring-2 focus:ring-blue-100" />
+                    <ul id="mun-dropdown" role="listbox" class="hidden absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl"></ul>
+                  </div>
+                  <div>
+                    <label class="mb-1.5 block text-xs font-medium text-slate-700">Localidad / barrio</label>
+                    <input name="localidad" id="f-loc" maxlength="120" value="${esc(aud?.localidad)}" placeholder="Opcional si difiere del municipio" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3.5 focus:border-[#1e40af] focus:outline-none focus:ring-2 focus:ring-blue-100" />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label class="mb-1.5 block text-xs font-medium text-slate-700">Comunidad Autónoma *</label>
+                    <select name="ccaa" id="f-ccaa" class="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 focus:border-[#1e40af] focus:outline-none focus:ring-2 focus:ring-blue-100">
+                      <option value="">Selecciona comunidad...</option>
+                      ${CCAA_LIST.map((c) => `<option value="${esc(c)}" ${aud?.ccaa === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+                      ${aud?.ccaa && !CCAA_LIST.includes(aud.ccaa) ? `<option value="${esc(aud.ccaa)}" selected>${esc(aud.ccaa)}</option>` : ""}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="mb-1.5 block text-xs font-medium text-slate-700">Provincia</label>
+                    <input name="provincia" id="f-prov" maxlength="80" value="${esc(aud?.provincia)}" placeholder="Se rellena automáticamente" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3.5 focus:border-[#1e40af] focus:outline-none focus:ring-2 focus:ring-blue-100" />
+                  </div>
+                </div>
+              </section>
+
+              <section class="space-y-3 border-t border-slate-100 pt-4">
+                <h3 class="text-sm font-semibold text-slate-900">Tarifas y aforo</h3>
+                <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div><label class="mb-1 block text-xs font-medium text-slate-700">€/hora sin cal.</label><input type="number" inputmode="decimal" step="any" min="0" name="precioHoraSinCal" value="${aud?.precioHoraSinCal || ""}" placeholder="0" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                  <div><label class="mb-1 block text-xs font-medium text-slate-700">€/hora con cal.</label><input type="number" inputmode="decimal" step="any" min="0" name="precioHoraConCal" value="${aud?.precioHoraConCal || ""}" placeholder="0" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                  <div><label class="mb-1 block text-xs font-medium text-slate-700">€ total sin cal.</label><input type="number" inputmode="decimal" step="any" min="0" name="precioTotalSinCal" value="${aud?.precioTotalSinCal || ""}" placeholder="0" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                  <div><label class="mb-1 block text-xs font-medium text-slate-700">€ total con cal.</label><input type="number" inputmode="decimal" step="any" min="0" name="precioTotalConCal" value="${aud?.precioTotalConCal || ""}" placeholder="0" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                </div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                  <div><label class="mb-1 block text-xs font-medium text-slate-700">Aforo</label><input type="number" inputmode="numeric" min="0" step="1" name="aforo" value="${aud?.aforo || ""}" placeholder="Ej. 850" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                  <div><label class="mb-1 block text-xs font-medium text-slate-700">Teléfono</label><input type="tel" name="telefono" maxlength="60" value="${esc(aud?.telefono)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" /></div>
+                  <div><label class="mb-1 block text-xs font-medium text-slate-700">Email</label><input type="email" name="email" maxlength="160" value="${esc(aud?.email)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" /></div>
+                  <div><label class="mb-1 block text-xs font-medium text-slate-700">Web</label><input type="text" name="web" maxlength="300" value="${esc(aud?.web)}" placeholder="https://..." class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" /></div>
                 </div>
                 <div>
-                  <label class="mb-1 block text-xs font-medium text-slate-700">Localidad</label>
-                  <input name="localidad" maxlength="120" value="${esc(aud?.localidad)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" />
+                  <label class="mb-1 block text-xs font-medium text-slate-700">Observaciones</label>
+                  <textarea name="observaciones" rows="3" maxlength="4000" placeholder="Dimensiones del escenario, parking, técnico..." class="w-full rounded-xl border border-slate-200 p-3">${esc(aud?.observaciones)}</textarea>
                 </div>
-                <div>
-                  <label class="mb-1 block text-xs font-medium text-slate-700">Comunidad Autónoma *</label>
-                  <select name="ccaa" id="f-ccaa" required class="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3">
-                    <option value="">Selecciona...</option>
-                    ${CCAA_LIST.map((c) => `<option value="${esc(c)}" ${aud?.ccaa === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
-                  </select>
-                </div>
-                <div>
-                  <label class="mb-1 block text-xs font-medium text-slate-700">Provincia</label>
-                  <input name="provincia" id="f-prov" maxlength="80" value="${esc(aud?.provincia)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" />
-                </div>
-              </div>
-              <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div><label class="mb-1 block text-xs font-medium text-slate-700">€/h sin cal.</label><input type="number" step="any" min="0" name="precioHoraSinCal" value="${aud?.precioHoraSinCal || ""}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
-                <div><label class="mb-1 block text-xs font-medium text-slate-700">€/h con cal.</label><input type="number" step="any" min="0" name="precioHoraConCal" value="${aud?.precioHoraConCal || ""}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
-                <div><label class="mb-1 block text-xs font-medium text-slate-700">€ total sin</label><input type="number" step="any" min="0" name="precioTotalSinCal" value="${aud?.precioTotalSinCal || ""}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
-                <div><label class="mb-1 block text-xs font-medium text-slate-700">€ total con</label><input type="number" step="any" min="0" name="precioTotalConCal" value="${aud?.precioTotalConCal || ""}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
-              </div>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                <div><label class="mb-1 block text-xs font-medium text-slate-700">Aforo</label><input type="number" min="0" name="aforo" value="${aud?.aforo || ""}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
-                <div><label class="mb-1 block text-xs font-medium text-slate-700">Teléfono</label><input name="telefono" maxlength="60" value="${esc(aud?.telefono)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" /></div>
-                <div><label class="mb-1 block text-xs font-medium text-slate-700">Email</label><input name="email" maxlength="160" value="${esc(aud?.email)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" /></div>
-                <div><label class="mb-1 block text-xs font-medium text-slate-700">Web</label><input name="web" maxlength="300" value="${esc(aud?.web)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" /></div>
-              </div>
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Observaciones</label>
-                <textarea name="observaciones" rows="3" maxlength="4000" class="w-full rounded-xl border border-slate-200 p-3">${esc(aud?.observaciones)}</textarea>
-              </div>
-              <div class="border-t border-slate-100 pt-3">
-                <div class="flex items-center justify-between mb-2">
-                  <span class="text-xs font-semibold text-slate-800">Campos personalizados</span>
-                  <button type="button" id="add-cf" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-[#1e40af]">+ Añadir campo</button>
+              </section>
+
+              <section class="space-y-3 border-t border-slate-100 pt-4">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 class="text-sm font-semibold text-slate-900">Campos personalizados</h3>
+                    <p class="text-xs text-slate-500">Añade datos libres (piano, camerinos, fianza...).</p>
+                  </div>
+                  <button type="button" id="add-cf" class="min-h-[38px] shrink-0 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-[#1e40af] hover:bg-blue-100">+ Añadir campo</button>
                 </div>
                 <div id="cf-list" class="space-y-2">
-                  ${customRows.map((c) => `<div class="flex gap-2 cf-row"><input class="cf-k min-h-[40px] w-2/5 rounded-xl border border-slate-200 px-3 text-xs" placeholder="Clave" value="${esc(c.clave)}" /><input class="cf-v min-h-[40px] flex-1 rounded-xl border border-slate-200 px-3 text-xs" placeholder="Valor" value="${esc(c.valor)}" /><button type="button" class="cf-del px-2 text-red-600">✕</button></div>`).join("")}
+                  ${customRows.map((c) => `
+                    <div class="flex items-center gap-2 cf-row">
+                      <input class="cf-k min-h-[42px] w-2/5 rounded-xl border border-slate-200 px-3 text-xs" maxlength="80" placeholder="Nombre" value="${esc(c.clave)}" />
+                      <input class="cf-v min-h-[42px] flex-1 rounded-xl border border-slate-200 px-3 text-xs" maxlength="500" placeholder="Valor" value="${esc(c.valor)}" />
+                      <button type="button" class="cf-del flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-700">✕</button>
+                    </div>`).join("")}
                 </div>
-              </div>
+              </section>
             </div>
-            <div class="flex justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5 pb-safe sm:pb-3.5">
-              ${aud ? `<button type="button" id="aud-del" class="min-h-[44px] rounded-xl px-3 text-sm font-semibold text-red-700">Eliminar</button>` : `<div></div>`}
+            <div class="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5 pb-safe sm:pb-3.5">
+              ${aud ? `<button type="button" id="aud-del" class="min-h-[44px] rounded-xl px-3 text-sm font-semibold text-red-700 hover:bg-red-50">Eliminar</button>` : `<div></div>`}
               <div class="flex gap-2">
-                <button type="button" id="m-cancel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold">Cancelar</button>
-                <button type="submit" class="min-h-[44px] rounded-xl bg-[#1e40af] px-5 text-sm font-semibold text-white">Guardar</button>
+                <button type="button" id="m-cancel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100">Cancelar</button>
+                <button type="submit" id="aud-submit" class="min-h-[44px] rounded-xl bg-[#1e40af] px-5 text-sm font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-60">Guardar</button>
               </div>
             </div>
           </form>
         </div>`;
+
+      const form = document.getElementById("aud-form");
+      const errBox = document.getElementById("aud-error");
+      const showFormErr = (msg, focusEl) => {
+        errBox.textContent = msg;
+        errBox.classList.remove("hidden");
+        document.getElementById("aud-scroll").scrollTop = 0;
+        toast(msg, "warning");
+        if (focusEl) setTimeout(() => focusEl.focus(), 50);
+      };
+
+      document.getElementById("m-bg").onclick = closeModal;
+      form.onclick = (e) => e.stopPropagation();
       document.getElementById("m-close").onclick = closeModal;
       document.getElementById("m-cancel").onclick = closeModal;
-      document.getElementById("f-mun").addEventListener("change", (e) => {
-        const match = MUNICIPIOS.find(([m]) => norm(m) === norm(e.target.value));
-        if (match) {
-          document.getElementById("f-prov").value = match[1];
-          document.getElementById("f-ccaa").value = match[2];
+
+      // Dropdown interactivo de municipios de España
+      const munInput = document.getElementById("f-mun");
+      const provInput = document.getElementById("f-prov");
+      const ccaaSelect = document.getElementById("f-ccaa");
+      const munDropdown = document.getElementById("mun-dropdown");
+
+      function renderMunDropdown() {
+        const matches = searchMunicipalities(munInput.value);
+        if (matches.length === 0) {
+          munDropdown.classList.add("hidden");
+          return;
+        }
+        munDropdown.innerHTML = matches.map((m, idx) => `
+          <li>
+            <button type="button" data-mun-idx="${idx}" class="flex min-h-[44px] w-full flex-col items-start justify-center px-3.5 py-2 text-left hover:bg-blue-50">
+              <span class="text-sm font-semibold text-slate-900">${esc(m.municipio)}</span>
+              <span class="text-xs text-slate-500">${esc(m.provincia)} · ${esc(m.ccaa)}</span>
+            </button>
+          </li>`).join("");
+        munDropdown.classList.remove("hidden");
+        munDropdown.querySelectorAll("[data-mun-idx]").forEach((b) => {
+          b.onclick = () => {
+            const chosen = matches[Number(b.dataset.munIdx)];
+            munInput.value = chosen.municipio;
+            provInput.value = chosen.provincia;
+            ccaaSelect.value = chosen.ccaa;
+            munDropdown.classList.add("hidden");
+          };
+        });
+      }
+
+      munInput.addEventListener("focus", renderMunDropdown);
+      munInput.addEventListener("input", () => {
+        renderMunDropdown();
+        const exact = MUNICIPIOS.find((m) => norm(m.municipio) === norm(munInput.value));
+        if (exact) {
+          provInput.value = exact.provincia;
+          ccaaSelect.value = exact.ccaa;
         }
       });
+      document.addEventListener("click", (e) => {
+        const wrap = document.getElementById("mun-wrap");
+        if (wrap && !wrap.contains(e.target)) munDropdown.classList.add("hidden");
+      });
+
+      // Campos personalizados
       document.getElementById("add-cf").onclick = () => {
+        const current = document.querySelectorAll(".cf-row").length;
+        if (current >= 25) {
+          toast("Máximo 25 campos personalizados por auditorio.", "warning");
+          return;
+        }
         const row = document.createElement("div");
-        row.className = "flex gap-2 cf-row";
-        row.innerHTML = `<input class="cf-k min-h-[40px] w-2/5 rounded-xl border border-slate-200 px-3 text-xs" placeholder="Clave" /><input class="cf-v min-h-[40px] flex-1 rounded-xl border border-slate-200 px-3 text-xs" placeholder="Valor" /><button type="button" class="cf-del px-2 text-red-600">✕</button>`;
+        row.className = "flex items-center gap-2 cf-row";
+        row.innerHTML = `
+          <input class="cf-k min-h-[42px] w-2/5 rounded-xl border border-slate-200 px-3 text-xs" maxlength="80" placeholder="Nombre (ej. Piano)" />
+          <input class="cf-v min-h-[42px] flex-1 rounded-xl border border-slate-200 px-3 text-xs" maxlength="500" placeholder="Valor (ej. Cola Steinway)" />
+          <button type="button" class="cf-del flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-700">✕</button>`;
         row.querySelector(".cf-del").onclick = () => row.remove();
         document.getElementById("cf-list").appendChild(row);
       };
       document.querySelectorAll(".cf-del").forEach((b) => (b.onclick = () => b.closest(".cf-row").remove()));
+
       if (aud) {
-        document.getElementById("aud-del").onclick = () => confirmDialog(`¿Eliminar «${aud.nombre}»?`, "Esta acción borrará la ficha del auditorio.", async () => {
-          await deleteDoc(doc(db, "auditorios", aud.id));
-          toast("Auditorio eliminado.");
-        });
+        document.getElementById("aud-del").onclick = () => deleteAuditorioWithConfirm(aud);
       }
-      document.getElementById("aud-form").onsubmit = async (e) => {
+
+      form.onsubmit = async (e) => {
         e.preventDefault();
-        const fd = new FormData(e.target);
+        errBox.classList.add("hidden");
+
+        if (!state.user || !state.user.email) {
+          showFormErr("Tu sesión no está activa. Vuelve a iniciar sesión con Google.");
+          return;
+        }
+
+        const fd = new FormData(form);
+        const nombre = String(fd.get("nombre") || "").trim().slice(0, 150);
+        const municipio = String(fd.get("municipio") || "").trim().slice(0, 120);
+        const ccaa = String(fd.get("ccaa") || "").trim().slice(0, 80);
+
+        if (!nombre) return showFormErr("Introduce el nombre del auditorio.", document.getElementById("f-nombre"));
+        if (!municipio) return showFormErr("Introduce el municipio del auditorio.", munInput);
+        if (!ccaa) return showFormErr("Selecciona la Comunidad Autónoma.", ccaaSelect);
+
         const cf = Array.from(document.querySelectorAll(".cf-row")).map((r) => ({
           clave: r.querySelector(".cf-k").value.trim().slice(0, 80),
           valor: r.querySelector(".cf-v").value.trim().slice(0, 500)
-        })).filter((c) => c.clave).slice(0, 25);
+        })).filter((c) => c.clave.length > 0).slice(0, 25);
+
         const payload = {
-          nombre: String(fd.get("nombre")).trim().slice(0, 150),
-          ccaa: String(fd.get("ccaa")).trim().slice(0, 80),
-          provincia: String(fd.get("provincia")).trim().slice(0, 80),
-          municipio: String(fd.get("municipio")).trim().slice(0, 120),
-          localidad: String(fd.get("localidad")).trim().slice(0, 120),
-          precioHoraSinCal: num(fd.get("precioHoraSinCal")),
-          precioHoraConCal: num(fd.get("precioHoraConCal")),
-          precioTotalSinCal: num(fd.get("precioTotalSinCal")),
-          precioTotalConCal: num(fd.get("precioTotalConCal")),
-          aforo: Math.round(num(fd.get("aforo"))),
-          telefono: String(fd.get("telefono")).trim().slice(0, 60),
-          email: String(fd.get("email")).trim().slice(0, 160),
-          web: String(fd.get("web")).trim().slice(0, 300),
-          observaciones: String(fd.get("observaciones")).trim().slice(0, 4000),
+          nombre,
+          ccaa,
+          provincia: String(fd.get("provincia") || "").trim().slice(0, 80),
+          municipio,
+          localidad: String(fd.get("localidad") || "").trim().slice(0, 120),
+          precioHoraSinCal: clampNum(fd.get("precioHoraSinCal"), 1000000),
+          precioHoraConCal: clampNum(fd.get("precioHoraConCal"), 1000000),
+          precioTotalSinCal: clampNum(fd.get("precioTotalSinCal"), 10000000),
+          precioTotalConCal: clampNum(fd.get("precioTotalConCal"), 10000000),
+          aforo: Math.round(clampNum(fd.get("aforo"), 500000)),
+          telefono: String(fd.get("telefono") || "").trim().slice(0, 60),
+          email: String(fd.get("email") || "").trim().slice(0, 160),
+          web: String(fd.get("web") || "").trim().slice(0, 300),
+          observaciones: String(fd.get("observaciones") || "").trim().slice(0, 4000),
           camposPersonalizados: cf,
           updatedByEmail: state.user.email.toLowerCase(),
           updatedAt: serverTimestamp()
         };
+
+        const submitBtn = document.getElementById("aud-submit");
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Guardando...";
+
         try {
           if (aud) {
             await updateDoc(doc(db, "auditorios", aud.id), payload);
+            closeModal();
+            toast("Auditorio actualizado correctamente.");
           } else {
-            const newId = "aud_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
-            await setDoc(doc(db, "auditorios", newId), { ...payload, ownerId: state.user.uid, createdAt: serverTimestamp() });
+            const newId = "aud_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
+            await setDoc(doc(db, "auditorios", newId), {
+              ...payload,
+              ownerId: state.user.uid,
+              createdAt: serverTimestamp()
+            });
+            closeModal();
+            toast("Auditorio guardado correctamente.");
           }
-          closeModal();
-          toast("Guardado correctamente.");
         } catch (err) {
-          console.error(err);
-          toast("Error de conexión al guardar.", "error");
+          const msg = formatFirebaseError(err, "No se pudo guardar el auditorio.");
+          errBox.textContent = msg;
+          errBox.classList.remove("hidden");
+          document.getElementById("aud-scroll").scrollTop = 0;
+          toast(msg, "error");
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Guardar";
         }
       };
     }
 
     function openActuacionModal(ac = null, defAudId = "", defFecha = "") {
-      const today = defFecha || new Date().toISOString().slice(0, 10);
+      const isEditing = !!ac;
+      const defaultDate = defFecha || state.selectedDay || todayIso();
+      let fechasList = isEditing ? [ac.fecha] : [defaultDate];
+
       document.getElementById("modal-root").innerHTML = `
-        <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4">
-          <form id="act-form" class="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
-            <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <h2 class="font-display text-lg font-bold">${ac ? "Editar actuación" : "Nueva actuación"}</h2>
-              <button type="button" id="m-close" class="h-10 w-10 rounded-xl text-slate-500 hover:bg-slate-100">✕</button>
+        <div class="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/45 backdrop-blur-[2px] sm:items-center sm:p-4" id="m-bg">
+          <form id="act-form" novalidate class="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
+            <div class="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 class="font-display text-lg font-bold text-slate-900">${isEditing ? "Editar actuación" : "Nueva fecha / actuación"}</h2>
+                <p class="text-xs text-slate-500">Bloqueo automático de fechas duplicadas en el mismo auditorio.</p>
+              </div>
+              <button type="button" id="m-close" aria-label="Cerrar" class="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100">✕</button>
             </div>
             <div class="flex-1 space-y-4 overflow-y-auto p-5 text-sm">
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Auditorio *</label>
-                <select name="auditorioId" required class="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3">
-                  ${state.auditorios.map((a) => `<option value="${esc(a.id)}" ${(ac?.auditorioId || defAudId) === a.id ? "selected" : ""}>${esc(a.nombre)} (${esc(a.municipio)})</option>`).join("")}
-                </select>
-              </div>
-              <div class="grid grid-cols-2 gap-3">
-                <div><label class="mb-1 block text-xs font-medium text-slate-700">Fecha *</label><input type="date" name="fecha" required value="${esc(ac?.fecha || today)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
-                <div><label class="mb-1 block text-xs font-medium text-slate-700">Hora</label><input type="time" name="hora" value="${esc(ac?.hora || "")}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
-              </div>
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Estado</label>
-                <select name="estado" class="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3">
-                  ${["Pendiente","Confirmada","Cancelada","Realizada"].map((st) => `<option value="${st}" ${(ac?.estado || "Pendiente") === st ? "selected" : ""}>${st}</option>`).join("")}
-                </select>
-              </div>
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Observaciones</label>
-                <textarea name="observaciones" rows="3" maxlength="2000" class="w-full rounded-xl border border-slate-200 p-3">${esc(ac?.observaciones)}</textarea>
-              </div>
+              <div id="act-error" class="hidden rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"></div>
+              ${state.auditorios.length === 0 ? `
+                <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  Primero añade o importa al menos un auditorio para programar actuaciones.
+                </div>` : `
+                <div>
+                  <label class="mb-1.5 block text-xs font-medium text-slate-700">Auditorio *</label>
+                  <select name="auditorioId" id="act-aud" class="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3">
+                    ${state.auditorios.map((a) => `<option value="${esc(a.id)}" ${(ac?.auditorioId || defAudId) === a.id ? "selected" : ""}>${esc(a.nombre)} (${esc(a.municipio)})</option>`).join("")}
+                  </select>
+                </div>
+
+                ${isEditing ? `
+                  <div class="grid grid-cols-2 gap-3">
+                    <div><label class="mb-1.5 block text-xs font-medium text-slate-700">Fecha *</label><input type="date" id="act-fecha" name="fecha" value="${esc(ac.fecha)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                    <div><label class="mb-1.5 block text-xs font-medium text-slate-700">Hora</label><input type="time" name="hora" value="${esc(ac.hora || "")}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                  </div>` : `
+                  <div class="space-y-2">
+                    <div class="flex items-end gap-2">
+                      <div class="flex-1">
+                        <label class="mb-1.5 block text-xs font-medium text-slate-700">Fecha (puedes añadir varias) *</label>
+                        <input type="date" id="act-fecha" value="${esc(defaultDate)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" />
+                      </div>
+                      <button type="button" id="act-add-fecha" class="min-h-[44px] shrink-0 rounded-xl border border-blue-200 bg-blue-50 px-3.5 text-xs font-semibold text-[#1e40af] hover:bg-blue-100">+ Añadir</button>
+                    </div>
+                    <div id="act-fechas-list" class="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50 px-3"></div>
+                    <div class="sm:w-1/2"><label class="mb-1.5 block text-xs font-medium text-slate-700">Hora (opcional)</label><input type="time" name="hora" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                  </div>`}
+
+                <div>
+                  <label class="mb-1.5 block text-xs font-medium text-slate-700">Estado</label>
+                  <select name="estado" class="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3">
+                    ${ESTADOS.map((st) => `<option value="${st}" ${(ac?.estado || "Pendiente") === st ? "selected" : ""}>${st}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="mb-1.5 block text-xs font-medium text-slate-700">Observaciones</label>
+                  <textarea name="observaciones" rows="3" maxlength="2000" placeholder="Horario de montaje, caché, contacto..." class="w-full rounded-xl border border-slate-200 p-3">${esc(ac?.observaciones)}</textarea>
+                </div>`}
             </div>
-            <div class="flex justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5 pb-safe sm:pb-3.5">
-              ${ac ? `<button type="button" id="act-del" class="min-h-[44px] rounded-xl px-3 text-sm font-semibold text-red-700">Eliminar</button>` : `<div></div>`}
+            <div class="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5 pb-safe sm:pb-3.5">
+              ${isEditing ? `<button type="button" id="act-del" class="min-h-[44px] rounded-xl px-3 text-sm font-semibold text-red-700 hover:bg-red-50">Eliminar</button>` : `<div></div>`}
               <div class="flex gap-2">
-                <button type="button" id="m-cancel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold">Cancelar</button>
-                <button type="submit" class="min-h-[44px] rounded-xl bg-[#1e40af] px-5 text-sm font-semibold text-white">Guardar</button>
+                <button type="button" id="m-cancel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700">Cancelar</button>
+                <button type="submit" id="act-submit" ${state.auditorios.length === 0 ? "disabled" : ""} class="min-h-[44px] rounded-xl bg-[#1e40af] px-5 text-sm font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-50">Guardar</button>
               </div>
             </div>
           </form>
         </div>`;
+
+      const form = document.getElementById("act-form");
+      const errBox = document.getElementById("act-error");
+      document.getElementById("m-bg").onclick = closeModal;
+      form.onclick = (e) => e.stopPropagation();
       document.getElementById("m-close").onclick = closeModal;
       document.getElementById("m-cancel").onclick = closeModal;
-      if (ac) {
-        document.getElementById("act-del").onclick = () => confirmDialog("¿Eliminar actuación?", `Se borrará el ${fmtDate(ac.fecha)} en ${ac.auditorioNombre}.`, async () => {
-          await deleteDoc(doc(db, "actuaciones", ac.id));
-          toast("Actuación eliminada.");
+
+      function renderFechas() {
+        const listEl = document.getElementById("act-fechas-list");
+        if (!listEl) return;
+        const audId = document.getElementById("act-aud")?.value || "";
+        listEl.innerHTML = fechasList.map((f) => {
+          const dup = state.actuaciones.some((x) => x.id === `${audId}__${f}`);
+          return `
+            <div class="flex min-h-[40px] items-center justify-between gap-2 text-sm">
+              <span class="font-mono ${dup ? "font-semibold text-red-700" : "text-slate-900"}">${esc(fmtDate(f))}${dup ? " · Ocupada" : ""}</span>
+              <button type="button" data-rm-f="${esc(f)}" class="px-2 text-slate-400 hover:text-red-700">✕</button>
+            </div>`;
+        }).join("") || `<p class="py-2 text-xs text-slate-400">Sin fechas añadidas.</p>`;
+        listEl.querySelectorAll("[data-rm-f]").forEach((b) => {
+          b.onclick = () => {
+            fechasList = fechasList.filter((f) => f !== b.dataset.rmF);
+            renderFechas();
+          };
         });
       }
-      document.getElementById("act-form").onsubmit = async (e) => {
-        e.preventDefault();
-        const fd = new FormData(e.target);
-        const auditorioId = String(fd.get("auditorioId"));
-        const aud = state.auditorios.find((a) => a.id === auditorioId);
-        const fecha = String(fd.get("fecha"));
-        if (!aud || !fecha) return;
-        const newId = `${aud.id}__${fecha}`;
-        try {
-          if (ac && ac.id === newId) {
-            await updateDoc(doc(db, "actuaciones", ac.id), {
-              auditorioNombre: aud.nombre.slice(0, 150),
-              hora: String(fd.get("hora") || "").slice(0, 10),
-              estado: String(fd.get("estado")),
-              observaciones: String(fd.get("observaciones") || "").slice(0, 2000),
-              updatedByEmail: state.user.email.toLowerCase(),
-              updatedAt: serverTimestamp()
-            });
+
+      if (!isEditing && state.auditorios.length > 0) {
+        renderFechas();
+        document.getElementById("act-aud").onchange = renderFechas;
+        document.getElementById("act-add-fecha").onclick = () => {
+          const val = document.getElementById("act-fecha").value;
+          if (!val) return;
+          if (!fechasList.includes(val)) {
+            fechasList.push(val);
+            fechasList.sort();
+            renderFechas();
           } else {
-            await runTransaction(db, async (tx) => {
-              const ref = doc(db, "actuaciones", newId);
-              if ((await tx.get(ref)).exists()) throw new Error("DUP");
-              tx.set(ref, {
-                auditorioId: aud.id,
+            toast("Esa fecha ya está en la lista.", "warning");
+          }
+        };
+      }
+
+      if (isEditing) {
+        document.getElementById("act-del").onclick = () =>
+          confirmDialog("¿Eliminar actuación?", `Se borrará el ${fmtDate(ac.fecha)} en «${ac.auditorioNombre}».`, "Sí, eliminar", async () => {
+            await deleteDoc(doc(db, "actuaciones", ac.id));
+            toast("Actuación eliminada.");
+          });
+      }
+
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        errBox.classList.add("hidden");
+        const fd = new FormData(form);
+        const auditorioId = String(fd.get("auditorioId") || "");
+        const aud = state.auditorios.find((a) => a.id === auditorioId);
+        if (!aud) {
+          errBox.textContent = "Selecciona un auditorio válido.";
+          errBox.classList.remove("hidden");
+          return;
+        }
+
+        const hora = String(fd.get("hora") || "").trim().slice(0, 10);
+        const estado = ESTADOS.includes(fd.get("estado")) ? String(fd.get("estado")) : "Pendiente";
+        const observaciones = String(fd.get("observaciones") || "").trim().slice(0, 2000);
+        const submitBtn = document.getElementById("act-submit");
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Guardando...";
+
+        try {
+          if (isEditing) {
+            const fecha = String(fd.get("fecha") || "").trim();
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new Error("BAD_DATE");
+            const newId = `${aud.id}__${fecha}`;
+            if (ac.id === newId) {
+              await updateDoc(doc(db, "actuaciones", ac.id), {
                 auditorioNombre: aud.nombre.slice(0, 150),
-                fecha,
-                hora: String(fd.get("hora") || "").slice(0, 10),
-                estado: String(fd.get("estado")),
-                observaciones: String(fd.get("observaciones") || "").slice(0, 2000),
-                ownerId: state.user.uid,
+                hora, estado, observaciones,
                 updatedByEmail: state.user.email.toLowerCase(),
-                createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp()
               });
-              if (ac) tx.delete(doc(db, "actuaciones", ac.id));
+            } else {
+              await runTransaction(db, async (tx) => {
+                const ref = doc(db, "actuaciones", newId);
+                if ((await tx.get(ref)).exists()) throw new Error(`DUP:${fecha}`);
+                tx.set(ref, {
+                  auditorioId: aud.id,
+                  auditorioNombre: aud.nombre.slice(0, 150),
+                  fecha, hora, estado, observaciones,
+                  ownerId: state.user.uid,
+                  updatedByEmail: state.user.email.toLowerCase(),
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp()
+                });
+                tx.delete(doc(db, "actuaciones", ac.id));
+              });
+            }
+          } else {
+            const fallbackDate = document.getElementById("act-fecha")?.value;
+            const targetFechas = fechasList.length > 0 ? fechasList : (fallbackDate ? [fallbackDate] : []);
+            if (targetFechas.length === 0) throw new Error("BAD_DATE");
+            await runTransaction(db, async (tx) => {
+              for (const f of targetFechas) {
+                if ((await tx.get(doc(db, "actuaciones", `${aud.id}__${f}`))).exists()) {
+                  throw new Error(`DUP:${f}`);
+                }
+              }
+              for (const f of targetFechas) {
+                tx.set(doc(db, "actuaciones", `${aud.id}__${f}`), {
+                  auditorioId: aud.id,
+                  auditorioNombre: aud.nombre.slice(0, 150),
+                  fecha: f, hora, estado, observaciones,
+                  ownerId: state.user.uid,
+                  updatedByEmail: state.user.email.toLowerCase(),
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp()
+                });
+              }
             });
           }
           closeModal();
-          toast("Guardado correctamente.");
+          toast("Actuación guardada correctamente.");
         } catch (err) {
-          toast(err.message === "DUP" ? "Fecha duplicada: ese auditorio ya está ocupado ese día." : "Error al guardar la actuación.", err.message === "DUP" ? "warning" : "error");
+          let msg;
+          if (err.message === "BAD_DATE") msg = "Selecciona al menos una fecha válida.";
+          else if (err.message?.startsWith("DUP:")) msg = `Fecha duplicada: «${aud.nombre}» ya está ocupado el ${fmtDate(err.message.split(":")[1])}.`;
+          else msg = formatFirebaseError(err, "Error al guardar la actuación.");
+          errBox.textContent = msg;
+          errBox.classList.remove("hidden");
+          toast(msg, err.message?.startsWith("DUP:") || err.message === "BAD_DATE" ? "warning" : "error");
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Guardar";
         }
       };
     }
 
+    // Filtrar y pintar solo la lista de auditorios (sin perder el foco al escribir)
+    function getFilteredAuditorios() {
+      const q = norm(state.search);
+      return state.auditorios.filter((a) => {
+        if (state.fCcaa && a.ccaa !== state.fCcaa) return false;
+        if (state.fMunicipio && a.municipio !== state.fMunicipio) return false;
+        if (state.fLocalidad && a.localidad !== state.fLocalidad) return false;
+        if (q) {
+          const hay = norm(`${a.nombre} ${a.ccaa} ${a.provincia} ${a.municipio} ${a.localidad} ${a.observaciones} ${a.telefono}`);
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderAuditoriosGridOnly() {
+      const container = document.getElementById("aud-list-container");
+      const counter = document.getElementById("aud-filter-info");
+      if (!container) return;
+
+      const filtered = getFilteredAuditorios();
+      const hasFilters = Boolean(state.search || state.fCcaa || state.fMunicipio || state.fLocalidad);
+      if (counter) {
+        counter.classList.toggle("hidden", !hasFilters);
+        const span = counter.querySelector("#aud-count-text");
+        if (span) span.textContent = `Mostrando ${filtered.length} de ${state.auditorios.length} auditorios`;
+      }
+
+      const today = todayIso();
+      const nextMap = new Map();
+      state.actuaciones.forEach((ac) => {
+        if (ac.estado === "Cancelada" || ac.fecha < today) return;
+        if (!nextMap.has(ac.auditorioId)) nextMap.set(ac.auditorioId, ac);
+      });
+
+      if (state.loadingData) {
+        container.innerHTML = [1, 2, 3, 4].map(() => `<div class="h-36 animate-pulse rounded-2xl border border-slate-200 bg-white"></div>`).join("");
+        return;
+      }
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="col-span-full rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center">
+            <h2 class="font-display text-base font-bold text-slate-900">${state.auditorios.length === 0 ? "Empieza registrando tus auditorios" : "Sin resultados con estos filtros"}</h2>
+            <p class="mx-auto mt-1 max-w-sm text-sm text-slate-500">${state.auditorios.length === 0 ? "Añade fichas una a una o sube tu archivo Auditorios.csv desde Copias y Socios." : "Prueba otra búsqueda o limpia los filtros activos."}</p>
+            <div class="mt-5 flex flex-wrap justify-center gap-2">
+              <button type="button" id="empty-new-aud" class="min-h-[44px] rounded-xl bg-[#1e40af] px-4 text-sm font-semibold text-white hover:bg-[#1d4ed8]">+ Nuevo auditorio</button>
+              ${state.auditorios.length === 0 ? `<button type="button" id="empty-go-imp" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Importar CSV</button>` : ""}
+            </div>
+          </div>`;
+        const b1 = document.getElementById("empty-new-aud");
+        if (b1) b1.onclick = () => openAuditorioModal();
+        const b2 = document.getElementById("empty-go-imp");
+        if (b2) b2.onclick = () => { state.tab = "migracion"; render(); };
+        return;
+      }
+
+      container.innerHTML = filtered.map((a) => {
+        const nextEv = nextMap.get(a.id);
+        const locText = [a.localidad, a.municipio, a.provincia, a.ccaa]
+          .filter((p, idx, arr) => p && arr.indexOf(p) === idx).join(" · ");
+        return `
+          <article class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-slate-300">
+            <button type="button" data-open-aud="${esc(a.id)}" class="w-full text-left">
+              <h2 class="font-display text-base font-bold leading-snug text-slate-900">${esc(a.nombre)}</h2>
+              <p class="mt-1 truncate text-xs text-slate-500">${esc(locText)}</p>
+              <div class="mt-4 grid grid-cols-3 gap-3 border-t border-slate-100 pt-3.5 text-xs">
+                <div><p class="text-slate-400">Hora s/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioHoraSinCal)}</p></div>
+                <div><p class="text-slate-400">Hora c/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioHoraConCal)}</p></div>
+                <div><p class="text-slate-400">Aforo</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${a.aforo > 0 ? fmtInt(a.aforo) : "—"}</p></div>
+              </div>
+            </button>
+            <div class="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
+              <span class="truncate text-slate-500">${nextEv ? `Próxima: ${esc(fmtDate(nextEv.fecha))} · ${esc(nextEv.estado)}` : "Sin próximas fechas"}</span>
+              <div class="flex shrink-0 items-center gap-1">
+                <button type="button" data-res-aud="${esc(a.id)}" class="min-h-[36px] rounded-lg px-2.5 font-semibold text-[#1e40af] hover:bg-blue-50">Reservar</button>
+                <button type="button" data-edit-aud="${esc(a.id)}" class="min-h-[36px] rounded-lg border border-slate-200 px-2.5 font-semibold text-slate-700 hover:bg-slate-50">Editar</button>
+              </div>
+            </div>
+          </article>`;
+      }).join("");
+
+      container.querySelectorAll("[data-open-aud]").forEach((b) => {
+        b.onclick = () => {
+          const aud = state.auditorios.find((x) => x.id === b.dataset.openAud);
+          if (aud) openAuditorioDetailModal(aud);
+        };
+      });
+      container.querySelectorAll("[data-edit-aud]").forEach((b) => {
+        b.onclick = () => {
+          const aud = state.auditorios.find((x) => x.id === b.dataset.editAud);
+          if (aud) openAuditorioModal(aud);
+        };
+      });
+      container.querySelectorAll("[data-res-aud]").forEach((b) => {
+        b.onclick = () => openActuacionModal(null, b.dataset.resAud);
+      });
+    }
+
+    // =========================================================================
+    // RENDERIZADO DE CALENDARIO MENSUAL INTERACTIVO + AGENDA
+    // =========================================================================
+    function buildCalendarSectionHtml() {
+      const filteredAct = state.actuaciones
+        .filter((a) => state.fEstado === "Todas" || a.estado === state.fEstado)
+        .sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.hora || "").localeCompare(b.hora || ""));
+
+      const byDate = new Map();
+      filteredAct.forEach((a) => {
+        const list = byDate.get(a.fecha) || [];
+        list.push(a);
+        byDate.set(a.fecha, list);
+      });
+
+      const toolbar = `
+        <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="inline-flex w-fit items-center gap-1 rounded-xl bg-slate-100 p-1">
+            <button type="button" id="cm-cal" class="min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition ${state.calMode === "calendario" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}">Mes</button>
+            <button type="button" id="cm-ag" class="min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition ${state.calMode === "agenda" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}">Agenda (${filteredAct.length})</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${["Todas", ...ESTADOS].map((st) => `
+              <button type="button" data-f-est="${st}" class="min-h-[36px] rounded-lg border px-3 text-xs font-semibold transition ${state.fEstado === st ? "border-[#1e40af] bg-blue-50 text-[#1e40af]" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}">${st}</button>`).join("")}
+          </div>
+        </div>`;
+
+      if (state.calMode === "agenda") {
+        return toolbar + `
+          <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            ${filteredAct.length === 0 ? `<p class="px-6 py-12 text-center text-sm text-slate-500">No hay actuaciones registradas con este filtro.</p>` : `
+              <ul class="divide-y divide-slate-100">
+                ${filteredAct.map((ev) => `
+                  <li>
+                    <button type="button" data-edit-act="${esc(ev.id)}" class="flex min-h-[66px] w-full items-center justify-between gap-4 px-5 py-3 text-left transition hover:bg-slate-50">
+                      <div class="min-w-0 flex-1">
+                        <p class="text-sm font-semibold text-slate-900">${esc(ev.auditorioNombre)}</p>
+                        <p class="mt-0.5 text-xs text-slate-500">
+                          <span class="font-mono capitalize">${esc(fmtDate(ev.fecha))}</span>${ev.hora ? ` · <span class="font-mono">${esc(ev.hora)}</span>` : ""}${ev.observaciones ? ` · ${esc(ev.observaciones)}` : ""}
+                        </p>
+                      </div>
+                      <span class="shrink-0 text-xs font-semibold ${(ESTADO_STYLE[ev.estado] || ESTADO_STYLE.Pendiente).text}">${esc(ev.estado)}</span>
+                    </button>
+                  </li>`).join("")}
+              </ul>`}
+          </div>`;
+      }
+
+      // Vista mensual interactiva
+      const monthLabel = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" })
+        .format(new Date(state.cursorYear, state.cursorMonth, 1));
+      const first = new Date(state.cursorYear, state.cursorMonth, 1);
+      const startWeekday = (first.getDay() + 6) % 7;
+      const daysInMonth = new Date(state.cursorYear, state.cursorMonth + 1, 0).getDate();
+      const prevMonthDays = new Date(state.cursorYear, state.cursorMonth, 0).getDate();
+      const cells = [];
+      for (let i = startWeekday - 1; i >= 0; i--) {
+        const dt = new Date(state.cursorYear, state.cursorMonth - 1, prevMonthDays - i);
+        cells.push({ iso: toIso(dt.getFullYear(), dt.getMonth(), dt.getDate()), day: dt.getDate(), inMonth: false });
+      }
+      for (let d = 1; d <= daysInMonth; d++) {
+        cells.push({ iso: toIso(state.cursorYear, state.cursorMonth, d), day: d, inMonth: true });
+      }
+      while (cells.length % 7 !== 0) {
+        const extra = cells.length - (startWeekday + daysInMonth) + 1;
+        const dt = new Date(state.cursorYear, state.cursorMonth + 1, extra);
+        cells.push({ iso: toIso(dt.getFullYear(), dt.getMonth(), dt.getDate()), day: dt.getDate(), inMonth: false });
+      }
+      const today = todayIso();
+      const dayEvents = byDate.get(state.selectedDay) || [];
+
+      return toolbar + `
+        <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <div class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 lg:col-span-2">
+            <div class="mb-4 flex items-center justify-between gap-2">
+              <h2 class="font-display text-lg font-bold capitalize text-slate-900">${esc(monthLabel)}</h2>
+              <div class="flex items-center gap-1">
+                <button type="button" id="cal-today" class="min-h-[40px] rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50">Hoy</button>
+                <button type="button" id="cal-prev" aria-label="Mes anterior" class="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50">‹</button>
+                <button type="button" id="cal-next" aria-label="Mes siguiente" class="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50">›</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-7 gap-1 pb-2 text-center text-xs font-medium text-slate-500">
+              ${WEEKDAYS.map((w) => `<div>${w}</div>`).join("")}
+            </div>
+            <div class="grid grid-cols-7 gap-1">
+              ${cells.map((c) => {
+                const evs = byDate.get(c.iso) || [];
+                const isSel = c.iso === state.selectedDay;
+                const isTod = c.iso === today;
+                return `
+                  <button type="button" data-sel-day="${c.iso}" class="flex min-h-[58px] flex-col items-start justify-between rounded-xl border p-1.5 text-left transition sm:min-h-[76px] sm:p-2 ${isSel ? "border-[#1e40af] bg-blue-50/70" : isTod ? "border-blue-200 bg-white" : "border-slate-100 bg-white hover:bg-slate-50"} ${!c.inMonth ? "opacity-40" : ""}">
+                    <span class="font-mono text-xs ${isSel || isTod ? "font-bold text-[#1e40af]" : "font-medium text-slate-700"}">${c.day}</span>
+                    ${evs.length > 0 ? `
+                      <div class="w-full">
+                        <div class="hidden space-y-0.5 sm:block">
+                          ${evs.slice(0, 2).map((ev) => `<div class="truncate text-[10px] font-medium leading-tight text-slate-800">${esc(ev.auditorioNombre)}</div>`).join("")}
+                          ${evs.length > 2 ? `<div class="text-[10px] font-semibold text-[#1e40af]">+${evs.length - 2} más</div>` : ""}
+                        </div>
+                        <div class="flex items-center gap-0.5 sm:hidden">
+                          ${evs.slice(0, 3).map((ev) => `<span class="h-1.5 w-3 rounded-sm ${(ESTADO_STYLE[ev.estado] || ESTADO_STYLE.Pendiente).bar}"></span>`).join("")}
+                        </div>
+                      </div>` : ""}
+                  </button>`;
+              }).join("")}
+            </div>
+          </div>
+
+          <div class="flex flex-col rounded-2xl border border-slate-200 bg-white p-5">
+            <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <p class="text-xs text-slate-500">Día seleccionado</p>
+                <h3 class="mt-0.5 font-display text-base font-bold capitalize text-slate-900">${esc(fmtDate(state.selectedDay))}</h3>
+              </div>
+              <button type="button" id="cal-add-day" class="min-h-[40px] rounded-xl bg-[#1e40af] px-3 text-xs font-semibold text-white hover:bg-[#1d4ed8]">+ Añadir</button>
+            </div>
+            ${dayEvents.length === 0 ? `<p class="py-10 text-center text-sm text-slate-500">Sin actuaciones este día.</p>` : `
+              <ul class="mt-2 divide-y divide-slate-100">
+                ${dayEvents.map((ev) => `
+                  <li>
+                    <button type="button" data-edit-act="${esc(ev.id)}" class="flex min-h-[60px] w-full flex-col items-start justify-center py-3 text-left hover:bg-slate-50">
+                      <div class="flex w-full items-center justify-between gap-2">
+                        <span class="truncate text-sm font-semibold text-slate-900">${esc(ev.auditorioNombre)}</span>
+                        <span class="shrink-0 text-xs font-semibold ${(ESTADO_STYLE[ev.estado] || ESTADO_STYLE.Pendiente).text}">${esc(ev.estado)}</span>
+                      </div>
+                      <p class="mt-0.5 text-xs text-slate-500">${ev.hora ? `<span class="font-mono">${esc(ev.hora)}</span>` : "Sin hora"}${ev.observaciones ? ` · ${esc(ev.observaciones)}` : ""}</p>
+                    </button>
+                  </li>`).join("")}
+              </ul>`}
+          </div>
+        </div>`;
+    }
+
+    // =========================================================================
+    // RENDER PRINCIPAL
+    // =========================================================================
     function render() {
       const root = document.getElementById("app-root");
       root.className = "min-h-screen bg-[#f8f9fb] text-slate-900";
 
       if (!state.authReady || state.checking) {
-        root.innerHTML = `<div class="flex min-h-screen flex-col items-center justify-center p-4"><div class="h-9 w-9 animate-spin rounded-full border-2 border-slate-200 border-t-[#1e40af]"></div><p class="mt-3 text-sm text-slate-600">Comprobando acceso...</p></div>`;
+        root.innerHTML = `<div class="flex min-h-screen flex-col items-center justify-center p-4"><div class="h-9 w-9 animate-spin rounded-full border-2 border-slate-200 border-t-[#1e40af]"></div><p class="mt-3 text-sm font-medium text-slate-600">Comprobando acceso...</p></div>`;
         return;
       }
 
       if (!state.user) {
         root.innerHTML = `
-          <div class="flex min-h-screen items-center justify-center px-4">
-            <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-              <h1 class="font-display text-2xl font-extrabold text-slate-900">Auditorios España</h1>
-              <p class="mt-2 text-sm text-slate-600">Acceso privado para socios. Gestiona fichas de auditorios, tarifas y agenda en tiempo real.</p>
-              <button id="btn-login" class="mt-6 min-h-[48px] w-full rounded-xl bg-[#1e40af] text-sm font-semibold text-white hover:bg-[#1d4ed8]">Entrar con Google</button>
+          <div class="flex min-h-screen items-center justify-center px-4 py-10">
+            <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-8">
+              <div class="flex items-center gap-3">
+                <img src="./icon.svg" alt="Auditorios España" class="h-11 w-11 rounded-xl" />
+                <div>
+                  <h1 class="font-display text-xl font-extrabold text-slate-900">Auditorios España</h1>
+                  <p class="text-xs text-slate-500">Acceso privado para socios</p>
+                </div>
+              </div>
+              <p class="mt-6 text-sm leading-relaxed text-slate-600">
+                Consulta y edita auditorios, tarifas con y sin calefacción, aforos y el calendario de actuaciones en tiempo real desde móvil, tablet u ordenador.
+              </p>
+              <button type="button" id="btn-login" class="mt-7 min-h-[48px] w-full rounded-xl bg-[#1e40af] text-sm font-semibold text-white transition hover:bg-[#1d4ed8]">Entrar con Google</button>
+              <button type="button" data-install-btn class="mt-3 hidden min-h-[44px] w-full rounded-xl border border-blue-200 bg-blue-50 text-sm font-semibold text-[#1e40af] hover:bg-blue-100">Instalar app</button>
+              <p class="mt-5 text-center text-xs text-slate-400">Solo correos autorizados en usuarios_autorizados.</p>
             </div>
           </div>`;
-        document.getElementById("btn-login").onclick = () => signInWithPopup(auth, provider).catch(() => toast("No se pudo iniciar sesión.", "error"));
+        document.getElementById("btn-login").onclick = () =>
+          signInWithPopup(auth, provider).catch((err) => {
+            if (err?.code !== "auth/popup-closed-by-user") {
+              toast(formatFirebaseError(err, "No se pudo iniciar sesión con Google."), "error");
+            }
+          });
+        document.querySelectorAll("[data-install-btn]").forEach((b) => (b.onclick = handleInstallClick));
+        updateInstallButtons();
         return;
       }
 
       if (!state.authorized) {
         root.innerHTML = `
-          <div class="flex min-h-screen items-center justify-center px-4">
-            <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <div class="flex min-h-screen items-center justify-center px-4 py-10">
+            <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm">
               <h1 class="font-display text-xl font-bold text-slate-900">Acceso denegado</h1>
-              <p class="mt-2 text-sm text-slate-600">El correo <strong>${esc(state.user.email)}</strong> no está autorizado en <code>usuarios_autorizados</code>.</p>
-              <button id="btn-logout" class="mt-6 min-h-[44px] w-full rounded-xl bg-slate-900 text-sm font-semibold text-white">Cerrar sesión</button>
+              <p class="mt-2 text-sm text-slate-600">La cuenta <strong class="text-slate-900">${esc(state.user.email)}</strong> no está en la lista de socios autorizados.</p>
+              <p class="mt-2 text-xs text-slate-500">Pide al administrador que añada tu correo en <code>usuarios_autorizados</code>.</p>
+              <button type="button" id="btn-logout" class="mt-6 min-h-[44px] w-full rounded-xl bg-slate-900 text-sm font-semibold text-white hover:bg-slate-800">Cerrar sesión y probar otra cuenta</button>
             </div>
           </div>`;
         document.getElementById("btn-logout").onclick = () => signOut(auth);
@@ -501,245 +1465,594 @@
       const totalAud = state.auditorios.length;
       const withP = state.auditorios.filter((a) => a.precioHoraSinCal > 0);
       const avgP = withP.length ? withP.reduce((s, a) => s + a.precioHoraSinCal, 0) / withP.length : 0;
+      const withPCon = state.auditorios.filter((a) => a.precioHoraConCal > 0);
+      const avgPCon = withPCon.length ? withPCon.reduce((s, a) => s + a.precioHoraConCal, 0) / withPCon.length : 0;
       const totalAforo = state.auditorios.reduce((s, a) => s + (a.aforo || 0), 0);
       const ccaaCount = new Set(state.auditorios.map((a) => a.ccaa).filter(Boolean)).size;
 
-      // Filtrado auditorios
-      const q = norm(state.search);
-      const filteredAud = state.auditorios.filter((a) => {
-        if (state.fCcaa && a.ccaa !== state.fCcaa) return false;
-        if (state.fMunicipio && a.municipio !== state.fMunicipio) return false;
-        if (q && !norm(`${a.nombre} ${a.ccaa} ${a.provincia} ${a.municipio} ${a.localidad} ${a.observaciones}`).includes(q)) return false;
-        return true;
-      });
-      const ccaasOpt = [...new Set(state.auditorios.map((a) => a.ccaa).filter(Boolean))].sort();
-      const munsOpt = [...new Set(state.auditorios.map((a) => a.municipio).filter(Boolean))].sort();
-
-      // Filtrado actuaciones
-      const filteredAct = state.actuaciones.filter((a) => state.fEstado === "Todas" || a.estado === state.fEstado);
+      // Opciones en cascada para filtros
+      const ccaasOpt = [...new Set(state.auditorios.map((a) => a.ccaa).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
+      const forMun = state.fCcaa ? state.auditorios.filter((a) => a.ccaa === state.fCcaa) : state.auditorios;
+      const munsOpt = [...new Set(forMun.map((a) => a.municipio).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
+      const forLoc = state.fMunicipio ? forMun.filter((a) => a.municipio === state.fMunicipio) : forMun;
+      const locsOpt = [...new Set(forLoc.map((a) => a.localidad).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
 
       root.innerHTML = `
-        <header class="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
-          <div class="flex items-center gap-6">
-            <span class="font-display text-base font-extrabold text-slate-900">Auditorios España</span>
-            <nav class="hidden md:flex items-center gap-4 text-sm font-semibold">
-              <button data-tab="auditorios" class="${state.tab === "auditorios" ? "text-[#1e40af]" : "text-slate-500"}">Auditorios</button>
-              <button data-tab="calendario" class="${state.tab === "calendario" ? "text-[#1e40af]" : "text-slate-500"}">Calendario</button>
-              <button data-tab="migracion" class="${state.tab === "migracion" ? "text-[#1e40af]" : "text-slate-500"}">Migración / Copias</button>
+        <div class="flex min-h-screen">
+          <aside class="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
+            <div class="flex h-16 items-center gap-2.5 border-b border-slate-100 px-5">
+              <img src="./icon.svg" alt="" class="h-8 w-8 rounded-lg" />
+              <span class="font-display text-base font-extrabold text-slate-900 whitespace-nowrap">Auditorios España</span>
+            </div>
+            <nav class="flex-1 space-y-1 p-3">
+              <button type="button" data-tab="auditorios" class="flex min-h-[44px] w-full items-center rounded-xl px-3.5 text-sm font-semibold ${state.tab === "auditorios" ? "bg-blue-50 text-[#1e40af]" : "text-slate-600 hover:bg-slate-50"}">Auditorios</button>
+              <button type="button" data-tab="calendario" class="flex min-h-[44px] w-full items-center rounded-xl px-3.5 text-sm font-semibold ${state.tab === "calendario" ? "bg-blue-50 text-[#1e40af]" : "text-slate-600 hover:bg-slate-50"}">Calendario</button>
+              <button type="button" data-tab="migracion" class="flex min-h-[44px] w-full items-center rounded-xl px-3.5 text-sm font-semibold ${state.tab === "migracion" ? "bg-blue-50 text-[#1e40af]" : "text-slate-600 hover:bg-slate-50"}">Copias y Socios</button>
             </nav>
-          </div>
-          <div class="flex items-center gap-2">
-            ${state.tab !== "migracion" ? `<button id="btn-new" class="min-h-[40px] rounded-xl bg-[#1e40af] px-3.5 text-xs font-semibold text-white">${state.tab === "auditorios" ? "+ Nuevo" : "+ Fecha"}</button>` : ""}
-            <button id="btn-logout" class="min-h-[40px] rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700">Salir</button>
-          </div>
-        </header>
-
-        <main class="mx-auto max-w-6xl px-4 pb-24 pt-5 sm:px-6">
-          ${state.tab !== "migracion" ? `
-            <div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs text-slate-500">Total auditorios</p><p class="mt-1 font-mono text-2xl font-semibold">${fmtInt(totalAud)}</p></div>
-              <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs text-slate-500">Precio medio / hora</p><p class="mt-1 font-mono text-2xl font-semibold">${eur(avgP)}</p></div>
-              <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs text-slate-500">Aforo total</p><p class="mt-1 font-mono text-2xl font-semibold">${fmtInt(totalAforo)}</p></div>
-              <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs text-slate-500">CCAA con registros</p><p class="mt-1 font-mono text-2xl font-semibold">${fmtInt(ccaaCount)}</p></div>
-            </div>` : ""}
-
-          ${state.tab === "auditorios" ? `
-            <div class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <input id="s-input" value="${esc(state.search)}" placeholder="Buscar auditorio, localidad..." class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm" />
-              <select id="f-ccaa-sel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">Todas las CCAA</option>${ccaasOpt.map((c) => `<option value="${esc(c)}" ${state.fCcaa === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
-              <select id="f-mun-sel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">Todos los municipios</option>${munsOpt.map((m) => `<option value="${esc(m)}" ${state.fMunicipio === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
-            </div>
-            <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-              ${filteredAud.map((a) => `
-                <article class="rounded-2xl border border-slate-200 bg-white p-4">
-                  <div class="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 class="font-display text-base font-bold text-slate-900">${esc(a.nombre)}</h3>
-                      <p class="text-xs text-slate-500">${esc([a.localidad, a.municipio, a.ccaa].filter(Boolean).join(" · "))}</p>
-                    </div>
-                    <button data-edit="${esc(a.id)}" class="min-h-[36px] rounded-lg border border-slate-200 px-2.5 text-xs font-semibold">Editar</button>
-                  </div>
-                  <div class="mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 text-xs">
-                    <div><span class="text-slate-400">Hora s/cal.</span><p class="font-mono font-semibold">${eur(a.precioHoraSinCal)}</p></div>
-                    <div><span class="text-slate-400">Hora c/cal.</span><p class="font-mono font-semibold">${eur(a.precioHoraConCal)}</p></div>
-                    <div><span class="text-slate-400">Aforo</span><p class="font-mono font-semibold">${a.aforo ? fmtInt(a.aforo) : "—"}</p></div>
-                  </div>
-                </article>`).join("") || `<div class="col-span-2 rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Sin auditorios registrados todavía.</div>`}
-            </div>
-          ` : state.tab === "calendario" ? `
-            <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
-                <button id="cm-cal" class="rounded-lg px-3 py-2 ${state.calMode === "calendario" ? "bg-white shadow-sm" : "text-slate-600"}">Mes</button>
-                <button id="cm-ag" class="rounded-lg px-3 py-2 ${state.calMode === "agenda" ? "bg-white shadow-sm" : "text-slate-600"}">Agenda (${filteredAct.length})</button>
+            <div class="space-y-3 border-t border-slate-100 p-4">
+              <button type="button" data-install-btn class="hidden min-h-[42px] w-full rounded-xl border border-blue-200 bg-blue-50 text-xs font-semibold text-[#1e40af]">Instalar app</button>
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="truncate text-xs font-semibold text-slate-900">${esc(state.user.displayName || "Socio")}</p>
+                  <p class="truncate text-[11px] text-slate-500">${esc(state.user.email)}</p>
+                </div>
+                <button type="button" id="btn-logout-desk" class="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Salir</button>
               </div>
-              <select id="f-est" class="min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold">
-                ${["Todas","Pendiente","Confirmada","Cancelada","Realizada"].map((s) => `<option value="${s}" ${state.fEstado === s ? "selected" : ""}>${s}</option>`).join("")}
-              </select>
             </div>
-            <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-              ${filteredAct.map((ac) => `
-                <button data-edit-act="${esc(ac.id)}" class="flex min-h-[60px] w-full items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 text-left last:border-0 hover:bg-slate-50">
-                  <div><p class="text-sm font-semibold">${esc(ac.auditorioNombre)}</p><p class="text-xs text-slate-500 font-mono">${fmtDate(ac.fecha)} ${ac.hora ? "· " + esc(ac.hora) : ""}</p></div>
-                  <span class="text-xs font-semibold ${ac.estado === "Confirmada" ? "text-emerald-700" : ac.estado === "Cancelada" ? "text-red-700" : ac.estado === "Pendiente" ? "text-amber-700" : "text-slate-600"}">${esc(ac.estado)}</span>
-                </button>`).join("") || `<p class="p-10 text-center text-sm text-slate-500">Sin actuaciones programadas.</p>`}
-            </div>
-          ` : `
-            <div class="space-y-5">
-              <section class="rounded-2xl border border-slate-200 bg-white p-5">
-                <h2 class="font-display text-lg font-bold">Exportar copias CSV</h2>
-                <div class="mt-3 flex flex-wrap gap-2">
-                  <button id="exp-aud" class="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-semibold">Descargar Auditorios.csv</button>
-                  <button id="exp-act" class="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-semibold">Descargar Calendario.csv</button>
-                </div>
-              </section>
-              <section class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div class="rounded-2xl border border-slate-200 bg-white p-5">
-                  <h3 class="font-display text-base font-bold">Importar Auditorios.csv</h3>
-                  <input type="file" id="imp-aud" accept=".csv,text/csv" class="mt-3 block w-full text-sm" />
-                </div>
-                <div class="rounded-2xl border border-slate-200 bg-white p-5">
-                  <h3 class="font-display text-base font-bold">Importar Calendario.csv</h3>
-                  <input type="file" id="imp-act" accept=".csv,text/csv" class="mt-3 block w-full text-sm" />
-                </div>
-              </section>
-            </div>
-          `}
-        </main>
+          </aside>
 
-        <nav class="fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-3 border-t border-slate-200 bg-white pb-safe md:hidden text-[11px] font-semibold">
-          <button data-tab="auditorios" class="${state.tab === "auditorios" ? "text-[#1e40af]" : "text-slate-500"}">Auditorios</button>
-          <button data-tab="calendario" class="${state.tab === "calendario" ? "text-[#1e40af]" : "text-slate-500"}">Calendario</button>
-          <button data-tab="migracion" class="${state.tab === "migracion" ? "text-[#1e40af]" : "text-slate-500"}">Copias</button>
+          <div class="flex min-w-0 flex-1 flex-col">
+            <header class="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md sm:px-6 md:h-16">
+              <div class="flex min-w-0 items-center gap-2.5">
+                <img src="./icon.svg" alt="" class="h-7 w-7 shrink-0 rounded-lg md:hidden" />
+                <h1 class="truncate font-display text-base font-bold text-slate-900 sm:text-lg">
+                  ${state.tab === "auditorios" ? "Auditorios" : state.tab === "calendario" ? "Calendario y Agenda" : "Copias y Socios"}
+                </h1>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                ${state.tab !== "migracion" ? `<button type="button" id="btn-new" class="min-h-[40px] whitespace-nowrap rounded-xl bg-[#1e40af] px-3.5 text-xs font-semibold text-white hover:bg-[#1d4ed8] sm:px-4 sm:text-sm">${state.tab === "auditorios" ? "+ Nuevo auditorio" : "+ Nueva fecha"}</button>` : ""}
+                <button type="button" id="btn-logout-mob" class="min-h-[40px] rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 md:hidden">Salir</button>
+              </div>
+            </header>
+
+            <div id="offline-banner" class="${state.online ? "hidden" : ""} border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-900">
+              Sin conexión. Revisa tu red para guardar cambios en Firebase.
+            </div>
+
+            <main class="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-5 sm:px-6 md:pb-10">
+              ${state.tab !== "migracion" ? `
+                <section class="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+                  <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs font-medium text-slate-500">Total auditorios</p><p class="mt-1.5 font-mono text-2xl font-semibold">${fmtInt(totalAud)}</p></div>
+                  <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs font-medium text-slate-500">Precio medio / hora</p><p class="mt-1.5 font-mono text-2xl font-semibold">${eur(avgP)}</p>${avgPCon > 0 ? `<p class="mt-0.5 font-mono text-[11px] text-slate-500">Con cal.: ${eur(avgPCon)}</p>` : ""}</div>
+                  <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs font-medium text-slate-500">Aforo total</p><p class="mt-1.5 font-mono text-2xl font-semibold">${fmtInt(totalAforo)}</p></div>
+                  <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs font-medium text-slate-500">CCAA con registros</p><p class="mt-1.5 font-mono text-2xl font-semibold">${fmtInt(ccaaCount)}</p></div>
+                </section>` : ""}
+
+              ${state.tab === "auditorios" ? `
+                <div class="space-y-4">
+                  <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+                    <input type="search" id="s-input" value="${esc(state.search)}" placeholder="Buscar por nombre, localidad o nota..." class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 text-sm focus:border-[#1e40af] focus:outline-none lg:col-span-4" />
+                    <select id="f-ccaa-sel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm lg:col-span-3">
+                      <option value="">Todas las CCAA</option>
+                      ${ccaasOpt.map((c) => `<option value="${esc(c)}" ${state.fCcaa === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+                    </select>
+                    <select id="f-mun-sel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm lg:col-span-3">
+                      <option value="">Todos los municipios</option>
+                      ${munsOpt.map((m) => `<option value="${esc(m)}" ${state.fMunicipio === m ? "selected" : ""}>${esc(m)}</option>`).join("")}
+                    </select>
+                    <select id="f-loc-sel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm lg:col-span-2">
+                      <option value="">Localidad</option>
+                      ${locsOpt.map((l) => `<option value="${esc(l)}" ${state.fLocalidad === l ? "selected" : ""}>${esc(l)}</option>`).join("")}
+                    </select>
+                  </div>
+                  <div id="aud-filter-info" class="hidden flex items-center justify-between text-xs text-slate-500">
+                    <span id="aud-count-text"></span>
+                    <button type="button" id="clear-filters" class="font-semibold text-[#1e40af] hover:underline">Limpiar filtros</button>
+                  </div>
+                  <button type="button" data-install-btn class="hidden min-h-[44px] w-full rounded-xl border border-blue-200 bg-blue-50 text-xs font-semibold text-[#1e40af] md:hidden">Instalar app</button>
+                  <div id="aud-list-container" class="grid grid-cols-1 gap-3.5 md:grid-cols-2"></div>
+                </div>
+              ` : state.tab === "calendario" ? buildCalendarSectionHtml() : `
+                <div class="space-y-6">
+                  <!-- Copias de seguridad -->
+                  <section class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <h2 class="font-display text-lg font-bold text-slate-900">Copias de seguridad en CSV</h2>
+                        <p class="mt-1 text-sm text-slate-600">Compatible con Excel y Google Sheets (UTF-8 con separador punto y coma).</p>
+                      </div>
+                      <div class="flex flex-wrap gap-2">
+                        <button type="button" id="exp-aud" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Auditorios (${state.auditorios.length})</button>
+                        <button type="button" id="exp-act" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Calendario (${state.actuaciones.length})</button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- Importación CSV desde Google Sheets -->
+                  <section class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                    <div class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                      <h3 class="font-display text-base font-bold text-slate-900">1. Importar Auditorios.csv</h3>
+                      <p class="mt-1 text-xs text-slate-600">Reconoce Nombre, CCAA, Provincia, Municipio, Localidad, precios con/sin calefacción, Aforo, Teléfono, Email, Web y Observaciones.</p>
+                      <label class="mt-4 flex min-h-[50px] cursor-pointer items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 text-sm font-semibold text-slate-700 hover:border-[#1e40af] hover:bg-blue-50/40">
+                        <span>${esc(state.pendingAudFile || "Seleccionar Auditorios.csv")}</span>
+                        <input type="file" id="imp-aud" accept=".csv,text/csv" class="hidden" />
+                      </label>
+                      ${state.pendingAudImport.length > 0 ? `
+                        <div class="mt-4 space-y-3">
+                          <p class="text-xs font-medium text-slate-600">${state.pendingAudImport.length} auditorios detectados (vista previa de los 5 primeros)</p>
+                          <div class="max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 px-3 text-xs">
+                            ${state.pendingAudImport.slice(0, 5).map((r) => `<div class="py-2"><p class="font-semibold">${esc(r.nombre)}</p><p class="text-slate-500">${esc(r.municipio)} · ${esc(r.ccaa)} · Aforo ${r.aforo || 0}</p></div>`).join("")}
+                          </div>
+                          <div class="flex gap-2">
+                            <button type="button" id="cancel-imp-aud" class="min-h-[44px] flex-1 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700">Descartar</button>
+                            <button type="button" id="confirm-imp-aud" class="min-h-[44px] flex-1 rounded-xl bg-[#1e40af] text-sm font-semibold text-white">Importar ${state.pendingAudImport.length}</button>
+                          </div>
+                        </div>` : ""}
+                    </div>
+
+                    <div class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                      <h3 class="font-display text-base font-bold text-slate-900">2. Importar Calendario.csv</h3>
+                      <p class="mt-1 text-xs text-slate-600">Impórtalo después de Auditorios.csv. Acepta fechas DD/MM/AAAA o AAAA-MM-DD y omite duplicados automáticamente.</p>
+                      <label class="mt-4 flex min-h-[50px] cursor-pointer items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 text-sm font-semibold text-slate-700 hover:border-[#1e40af] hover:bg-blue-50/40">
+                        <span>${esc(state.pendingActFile || "Seleccionar Calendario.csv")}</span>
+                        <input type="file" id="imp-act" accept=".csv,text/csv" class="hidden" />
+                      </label>
+                      ${state.pendingActImport.length > 0 ? `
+                        <div class="mt-4 space-y-3">
+                          <p class="text-xs font-medium text-slate-600">${state.pendingActImport.length} actuaciones detectadas (primeras 5)</p>
+                          <div class="max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 px-3 text-xs">
+                            ${state.pendingActImport.slice(0, 5).map((r) => `<div class="py-2"><p class="font-semibold">${esc(r.auditorioNombre)}</p><p class="font-mono text-slate-500">${esc(r.fecha)} ${r.hora ? "· " + esc(r.hora) : ""} · ${esc(r.estado)}</p></div>`).join("")}
+                          </div>
+                          <div class="flex gap-2">
+                            <button type="button" id="cancel-imp-act" class="min-h-[44px] flex-1 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700">Descartar</button>
+                            <button type="button" id="confirm-imp-act" class="min-h-[44px] flex-1 rounded-xl bg-[#1e40af] text-sm font-semibold text-white">Importar ${state.pendingActImport.length}</button>
+                          </div>
+                        </div>` : ""}
+                    </div>
+                  </section>
+
+                  <!-- Panel de socios autorizados -->
+                  <section class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                    <h2 class="font-display text-lg font-bold text-slate-900">Socios autorizados</h2>
+                    <p class="mt-0.5 text-sm text-slate-600">Solo los correos de esta lista (colección <span class="font-mono text-xs text-slate-800">usuarios_autorizados</span>) pueden entrar con su cuenta de Google.</p>
+                    ${state.isAdmin ? `
+                      <form id="socio-form" novalidate class="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                        <input type="email" id="soc-email" placeholder="correo.socio@gmail.com" maxlength="160" class="min-h-[44px] rounded-xl border border-slate-200 px-3.5 text-sm sm:col-span-5" />
+                        <input type="text" id="soc-nombre" placeholder="Nombre del socio" maxlength="100" class="min-h-[44px] rounded-xl border border-slate-200 px-3.5 text-sm sm:col-span-3" />
+                        <select id="soc-rol" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm sm:col-span-2">
+                          <option value="socio">Socio</option>
+                          <option value="admin">Admin</option>
+                        </select>
+                        <button type="submit" id="soc-submit" class="min-h-[44px] rounded-xl bg-[#1e40af] px-4 text-sm font-semibold text-white hover:bg-[#1d4ed8] sm:col-span-2">Autorizar</button>
+                      </form>
+                      <ul class="mt-5 divide-y divide-slate-100 border-t border-slate-100">
+                        <li class="flex min-h-[56px] items-center justify-between gap-3 py-2.5">
+                          <div class="min-w-0">
+                            <p class="truncate text-sm font-semibold text-slate-900">${esc(BOOTSTRAP_ADMIN_EMAIL)}</p>
+                            <p class="text-xs text-slate-500">Propietario principal · Admin · Activo</p>
+                          </div>
+                        </li>
+                        ${state.socios.filter((s) => s.email !== BOOTSTRAP_ADMIN_EMAIL).map((s) => `
+                          <li class="flex min-h-[60px] flex-wrap items-center justify-between gap-3 py-2.5">
+                            <div class="min-w-0 flex-1">
+                              <p class="truncate text-sm font-semibold text-slate-900">${esc(s.email)}</p>
+                              <p class="text-xs text-slate-500">${esc(s.nombre || "Sin nombre")} · ${s.rol === "admin" ? "Admin" : "Socio"} · <span class="font-medium ${s.activo ? "text-emerald-700" : "text-red-700"}">${s.activo ? "Activo" : "Bloqueado"}</span></p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                              <button type="button" data-toggle-soc="${esc(s.id)}" class="min-h-[38px] rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50">${s.activo ? "Bloquear" : "Reactivar"}</button>
+                              <button type="button" data-del-soc="${esc(s.id)}" class="min-h-[38px] rounded-lg px-3 text-xs font-semibold text-red-700 hover:bg-red-50">Eliminar</button>
+                            </div>
+                          </li>`).join("")}
+                      </ul>
+                    ` : `
+                      <p class="mt-4 text-sm text-slate-600">Sesión activa: <strong class="text-slate-900">${esc(state.user.email)}</strong> (rol socio). Solo los administradores pueden añadir o eliminar socios autorizados.</p>
+                    `}
+                  </section>
+
+                  <section class="rounded-2xl border border-slate-200 bg-white p-5 text-xs text-slate-600">
+                    <p><strong class="text-slate-900">Proyecto Firebase:</strong> <span class="font-mono">${esc(FIREBASE_CONFIG.projectId)}</span> · <strong class="text-slate-900">Database ID:</strong> <span class="font-mono">${esc(FIRESTORE_DATABASE_ID)}</span></p>
+                  </section>
+                </div>
+              `}
+            </main>
+          </div>
+        </div>
+
+        <nav class="fixed bottom-0 left-0 right-0 z-30 grid h-16 grid-cols-3 border-t border-slate-200 bg-white/95 pb-safe text-[11px] font-semibold backdrop-blur-md md:hidden">
+          <button type="button" data-tab="auditorios" class="flex min-h-[44px] items-center justify-center ${state.tab === "auditorios" ? "text-[#1e40af]" : "text-slate-500"}">Auditorios</button>
+          <button type="button" data-tab="calendario" class="flex min-h-[44px] items-center justify-center ${state.tab === "calendario" ? "text-[#1e40af]" : "text-slate-500"}">Calendario</button>
+          <button type="button" data-tab="migracion" class="flex min-h-[44px] items-center justify-center ${state.tab === "migracion" ? "text-[#1e40af]" : "text-slate-500"}">Copias</button>
         </nav>`;
 
-      document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.tab; render(); }));
-      const logoutBtn = document.getElementById("btn-logout");
-      if (logoutBtn) logoutBtn.onclick = () => signOut(auth);
+      // Wire navegación y cabecera
+      document.querySelectorAll("[data-tab]").forEach((b) => {
+        b.onclick = () => { state.tab = b.dataset.tab; render(); };
+      });
+      ["btn-logout-desk", "btn-logout-mob"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.onclick = () => signOut(auth);
+      });
       const newBtn = document.getElementById("btn-new");
       if (newBtn) newBtn.onclick = () => state.tab === "auditorios" ? openAuditorioModal() : openActuacionModal();
+      document.querySelectorAll("[data-install-btn]").forEach((b) => (b.onclick = handleInstallClick));
+      updateInstallButtons();
 
-      const sInput = document.getElementById("s-input");
-      if (sInput) sInput.oninput = (e) => { state.search = e.target.value; render(); };
-      const ccaaSel = document.getElementById("f-ccaa-sel");
-      if (ccaaSel) ccaaSel.onchange = (e) => { state.fCcaa = e.target.value; render(); };
-      const munSel = document.getElementById("f-mun-sel");
-      if (munSel) munSel.onchange = (e) => { state.fMunicipio = e.target.value; render(); };
-      document.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => openAuditorioModal(state.auditorios.find((a) => a.id === b.dataset.edit))));
-      document.querySelectorAll("[data-edit-act]").forEach((b) => (b.onclick = () => openActuacionModal(state.actuaciones.find((a) => a.id === b.dataset.editAct))));
-      const fEst = document.getElementById("f-est");
-      if (fEst) fEst.onchange = (e) => { state.fEstado = e.target.value; render(); };
-      const cmCal = document.getElementById("cm-cal");
-      if (cmCal) cmCal.onclick = () => { state.calMode = "calendario"; render(); };
-      const cmAg = document.getElementById("cm-ag");
-      if (cmAg) cmAg.onclick = () => { state.calMode = "agenda"; render(); };
+      // Wire pestaña Auditorios
+      if (state.tab === "auditorios") {
+        const sInput = document.getElementById("s-input");
+        if (sInput) {
+          sInput.oninput = (e) => {
+            state.search = e.target.value;
+            renderAuditoriosGridOnly();
+          };
+        }
+        const ccaaSel = document.getElementById("f-ccaa-sel");
+        if (ccaaSel) ccaaSel.onchange = (e) => { state.fCcaa = e.target.value; state.fMunicipio = ""; state.fLocalidad = ""; render(); };
+        const munSel = document.getElementById("f-mun-sel");
+        if (munSel) munSel.onchange = (e) => { state.fMunicipio = e.target.value; state.fLocalidad = ""; render(); };
+        const locSel = document.getElementById("f-loc-sel");
+        if (locSel) locSel.onchange = (e) => { state.fLocalidad = e.target.value; renderAuditoriosGridOnly(); };
+        const clearBtn = document.getElementById("clear-filters");
+        if (clearBtn) clearBtn.onclick = () => { state.search = ""; state.fCcaa = ""; state.fMunicipio = ""; state.fLocalidad = ""; render(); };
+        renderAuditoriosGridOnly();
+      }
 
-      const expAud = document.getElementById("exp-aud");
-      if (expAud) expAud.onclick = () => exportCsv("Auditorios.csv",
-        ["Nombre","CCAA","Provincia","Municipio","Localidad","Precio Hora Sin Calefacción","Precio Hora Con Calefacción","Precio Total Sin Calefacción","Precio Total Con Calefacción","Aforo","Teléfono","Email","Web","Observaciones"],
-        state.auditorios.map((a) => [a.nombre,a.ccaa,a.provincia,a.municipio,a.localidad,a.precioHoraSinCal,a.precioHoraConCal,a.precioTotalSinCal,a.precioTotalConCal,a.aforo,a.telefono,a.email,a.web,a.observaciones])
-      );
-      const expAct = document.getElementById("exp-act");
-      if (expAct) expAct.onclick = () => exportCsv("Calendario.csv",
-        ["Auditorio","Fecha","Hora","Estado","Observaciones"],
-        state.actuaciones.map((ac) => [ac.auditorioNombre,ac.fecha,ac.hora,ac.estado,ac.observaciones])
-      );
-      const impAud = document.getElementById("imp-aud");
-      if (impAud) impAud.onchange = async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const rows = parseCsv(await file.text());
-        const batch = writeBatch(db);
-        let count = 0;
-        for (const r of rows) {
-          const nombre = pick(r, ["nombre auditorio","nombre","auditorio"]).slice(0, 150);
-          if (!nombre) continue;
-          const id = "aud_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
-          batch.set(doc(db, "auditorios", id), {
-            nombre, ccaa: (pick(r, ["ccaa","comunidad"]) || "Sin especificar").slice(0, 80),
-            provincia: pick(r, ["provincia"]).slice(0, 80),
-            municipio: (pick(r, ["municipio","ciudad","localidad"]) || "Sin especificar").slice(0, 120),
-            localidad: pick(r, ["localidad"]).slice(0, 120),
-            precioHoraSinCal: num(pick(r, ["hora sin"])), precioHoraConCal: num(pick(r, ["hora con"])),
-            precioTotalSinCal: num(pick(r, ["total sin"])), precioTotalConCal: num(pick(r, ["total con"])),
-            aforo: Math.round(num(pick(r, ["aforo","capacidad"]))),
-            telefono: pick(r, ["telefono","tel"]).slice(0, 60), email: pick(r, ["email","correo"]).slice(0, 160),
-            web: pick(r, ["web","url"]).slice(0, 300), observaciones: pick(r, ["observaciones","notas"]).slice(0, 4000),
-            camposPersonalizados: [], ownerId: state.user.uid, updatedByEmail: state.user.email.toLowerCase(),
-            createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+      // Wire pestaña Calendario
+      if (state.tab === "calendario") {
+        document.getElementById("cm-cal").onclick = () => { state.calMode = "calendario"; render(); };
+        document.getElementById("cm-ag").onclick = () => { state.calMode = "agenda"; render(); };
+        document.querySelectorAll("[data-f-est]").forEach((b) => (b.onclick = () => { state.fEstado = b.dataset.fEst; render(); }));
+        document.querySelectorAll("[data-edit-act]").forEach((b) => {
+          b.onclick = () => {
+            const ac = state.actuaciones.find((x) => x.id === b.dataset.editAct);
+            if (ac) openActuacionModal(ac);
+          };
+        });
+        const calToday = document.getElementById("cal-today");
+        if (calToday) calToday.onclick = () => { const n = new Date(); state.cursorYear = n.getFullYear(); state.cursorMonth = n.getMonth(); state.selectedDay = todayIso(); render(); };
+        const calPrev = document.getElementById("cal-prev");
+        if (calPrev) calPrev.onclick = () => { const d = new Date(state.cursorYear, state.cursorMonth - 1, 1); state.cursorYear = d.getFullYear(); state.cursorMonth = d.getMonth(); render(); };
+        const calNext = document.getElementById("cal-next");
+        if (calNext) calNext.onclick = () => { const d = new Date(state.cursorYear, state.cursorMonth + 1, 1); state.cursorYear = d.getFullYear(); state.cursorMonth = d.getMonth(); render(); };
+        document.querySelectorAll("[data-sel-day]").forEach((b) => (b.onclick = () => { state.selectedDay = b.dataset.selDay; render(); }));
+        const calAddDay = document.getElementById("cal-add-day");
+        if (calAddDay) calAddDay.onclick = () => openActuacionModal(null, "", state.selectedDay);
+      }
+
+      // Wire pestaña Copias y Socios
+      if (state.tab === "migracion") {
+        document.getElementById("exp-aud").onclick = () => {
+          exportCsv(
+            `Auditorios_${todayIso()}.csv`,
+            ["ID","Nombre","CCAA","Provincia","Municipio","Localidad","Precio Hora Sin Calefacción","Precio Hora Con Calefacción","Precio Total Sin Calefacción","Precio Total Con Calefacción","Aforo","Teléfono","Email","Web","Observaciones","Campos Personalizados","Actualizado Por"],
+            state.auditorios.map((a) => [
+              a.id, a.nombre, a.ccaa, a.provincia, a.municipio, a.localidad,
+              a.precioHoraSinCal, a.precioHoraConCal, a.precioTotalSinCal, a.precioTotalConCal,
+              a.aforo, a.telefono, a.email, a.web, a.observaciones,
+              (a.camposPersonalizados || []).map((c) => `${c.clave}: ${c.valor}`).join(" | "),
+              a.updatedByEmail
+            ])
+          );
+          toast("Copia Auditorios CSV descargada.");
+        };
+
+        document.getElementById("exp-act").onclick = () => {
+          exportCsv(
+            `Calendario_${todayIso()}.csv`,
+            ["ID","Auditorio","Fecha","Hora","Estado","Observaciones","Actualizado Por"],
+            state.actuaciones.map((ac) => [ac.id, ac.auditorioNombre, ac.fecha, ac.hora, ac.estado, ac.observaciones, ac.updatedByEmail])
+          );
+          toast("Copia Calendario CSV descargada.");
+        };
+
+        document.getElementById("imp-aud").onchange = async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const rows = parseCsv(await file.text());
+          const mapped = rows.map((r) => {
+            const nombre = pick(r, ["nombre auditorio","nombre","auditorio"]).slice(0, 150);
+            if (!nombre) return null;
+            const custom = [];
+            const rawCf = pick(r, ["campos personalizados"]);
+            if (rawCf) {
+              rawCf.split("|").forEach((part) => {
+                const i = part.indexOf(":");
+                if (i > 0) custom.push({ clave: part.slice(0, i).trim().slice(0, 80), valor: part.slice(i + 1).trim().slice(0, 500) });
+              });
+            }
+            Object.entries(r).forEach(([k, v]) => {
+              const nk = norm(k);
+              if (!nk || !v || KNOWN_AUD_KEYS.has(nk)) return;
+              if (![...KNOWN_AUD_KEYS].some((kn) => nk.includes(kn)) && custom.length < 25) {
+                custom.push({ clave: k.trim().slice(0, 80), valor: v.trim().slice(0, 500) });
+              }
+            });
+            return {
+              nombre,
+              ccaa: (pick(r, ["comunidad autonoma","ccaa","comunidad"]) || "Sin especificar").slice(0, 80),
+              provincia: pick(r, ["provincia"]).slice(0, 80),
+              municipio: (pick(r, ["municipio","ciudad","poblacion","localidad"]) || "Sin especificar").slice(0, 120),
+              localidad: pick(r, ["localidad","barrio"]).slice(0, 120),
+              precioHoraSinCal: clampNum(pick(r, ["precio hora sin calefaccion","precio/hora sin cal","hora sin calefaccion","hora sin cal","precio hora sin","precio hora"]), 1000000),
+              precioHoraConCal: clampNum(pick(r, ["precio hora con calefaccion","precio/hora con cal","hora con calefaccion","hora con cal","precio hora con"]), 1000000),
+              precioTotalSinCal: clampNum(pick(r, ["precio total sin calefaccion","total sin calefaccion","total sin cal","precio total sin","precio total"]), 10000000),
+              precioTotalConCal: clampNum(pick(r, ["precio total con calefaccion","total con calefaccion","total con cal","precio total con"]), 10000000),
+              aforo: Math.round(clampNum(pick(r, ["aforo","capacidad","butacas"]), 500000)),
+              telefono: pick(r, ["telefono","tlf","tel","contacto"]).slice(0, 60),
+              email: pick(r, ["email","correo","mail"]).slice(0, 160),
+              web: pick(r, ["web","pagina web","url","sitio"]).slice(0, 300),
+              observaciones: pick(r, ["observaciones","notas","comentarios"]).slice(0, 4000),
+              camposPersonalizados: custom.slice(0, 25)
+            };
+          }).filter(Boolean);
+          if (mapped.length === 0) {
+            toast('No se encontraron auditorios válidos. Comprueba la columna "Nombre".', "warning");
+          } else {
+            state.pendingAudImport = mapped;
+            state.pendingAudFile = file.name;
+            toast(`${mapped.length} auditorios listos para importar.`, "info");
+            render();
+          }
+          e.target.value = "";
+        };
+
+        const cancelAud = document.getElementById("cancel-imp-aud");
+        if (cancelAud) cancelAud.onclick = () => { state.pendingAudImport = []; state.pendingAudFile = ""; render(); };
+
+        const confirmAud = document.getElementById("confirm-imp-aud");
+        if (confirmAud) confirmAud.onclick = async () => {
+          confirmAud.disabled = true;
+          confirmAud.textContent = "Subiendo...";
+          try {
+            const existingByName = new Map(state.auditorios.map((a) => [norm(a.nombre), a]));
+            let created = 0, updated = 0;
+            for (let i = 0; i < state.pendingAudImport.length; i += 350) {
+              const slice = state.pendingAudImport.slice(i, i + 350);
+              const batch = writeBatch(db);
+              for (const raw of slice) {
+                const ex = existingByName.get(norm(raw.nombre));
+                if (ex) {
+                  batch.update(doc(db, "auditorios", ex.id), { ...raw, updatedByEmail: state.user.email.toLowerCase(), updatedAt: serverTimestamp() });
+                  updated++;
+                } else {
+                  const id = `aud_${slugify(raw.nombre)}_${Math.random().toString(36).slice(2, 6)}`;
+                  batch.set(doc(db, "auditorios", id), { ...raw, ownerId: state.user.uid, updatedByEmail: state.user.email.toLowerCase(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+                  created++;
+                }
+              }
+              await batch.commit();
+            }
+            toast(`Importación completada: ${created} nuevos, ${updated} actualizados.`);
+            state.pendingAudImport = []; state.pendingAudFile = "";
+            render();
+          } catch (err) {
+            toast(formatFirebaseError(err, "Error al importar Auditorios.csv."), "error");
+            confirmAud.disabled = false;
+            confirmAud.textContent = `Importar ${state.pendingAudImport.length}`;
+          }
+        };
+
+        document.getElementById("imp-act").onchange = async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const rows = parseCsv(await file.text());
+          const mapped = rows.map((r) => {
+            const auditorioNombre = pick(r, ["auditorio","nombre auditorio","nombre","sala"]).slice(0, 150);
+            const fecha = normalizeDateIso(pick(r, ["fecha","dia","date"]));
+            if (!auditorioNombre || !fecha) return null;
+            return {
+              auditorioNombre, fecha,
+              hora: pick(r, ["hora","horario","time"]).slice(0, 10),
+              estado: normalizeEstado(pick(r, ["estado","status","situacion"])),
+              observaciones: pick(r, ["observaciones","notas","comentarios","evento"]).slice(0, 2000)
+            };
+          }).filter(Boolean);
+          if (mapped.length === 0) {
+            toast('No se encontraron actuaciones válidas. Revisa columnas "Auditorio" y "Fecha".', "warning");
+          } else {
+            state.pendingActImport = mapped;
+            state.pendingActFile = file.name;
+            toast(`${mapped.length} actuaciones listas para importar.`, "info");
+            render();
+          }
+          e.target.value = "";
+        };
+
+        const cancelAct = document.getElementById("cancel-imp-act");
+        if (cancelAct) cancelAct.onclick = () => { state.pendingActImport = []; state.pendingActFile = ""; render(); };
+
+        const confirmAct = document.getElementById("confirm-imp-act");
+        if (confirmAct) confirmAct.onclick = async () => {
+          confirmAct.disabled = true;
+          confirmAct.textContent = "Subiendo...";
+          try {
+            const audByName = new Map(state.auditorios.map((a) => [norm(a.nombre), a]));
+            const exIds = new Set(state.actuaciones.map((a) => a.id));
+            const valid = [];
+            let dup = 0, unmatched = 0;
+            for (const row of state.pendingActImport) {
+              const aud = audByName.get(norm(row.auditorioNombre));
+              if (!aud) { unmatched++; continue; }
+              const id = `${aud.id}__${row.fecha}`;
+              if (exIds.has(id)) { dup++; continue; }
+              exIds.add(id);
+              valid.push({ id, aud, row });
+            }
+            for (let i = 0; i < valid.length; i += 350) {
+              const slice = valid.slice(i, i + 350);
+              const batch = writeBatch(db);
+              for (const item of slice) {
+                batch.set(doc(db, "actuaciones", item.id), {
+                  auditorioId: item.aud.id,
+                  auditorioNombre: item.aud.nombre.slice(0, 150),
+                  fecha: item.row.fecha,
+                  hora: item.row.hora,
+                  estado: item.row.estado,
+                  observaciones: item.row.observaciones,
+                  ownerId: state.user.uid,
+                  updatedByEmail: state.user.email.toLowerCase(),
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp()
+                });
+              }
+              await batch.commit();
+            }
+            const parts = [`${valid.length} importadas`];
+            if (dup > 0) parts.push(`${dup} duplicadas omitidas`);
+            if (unmatched > 0) parts.push(`${unmatched} sin auditorio coincidente`);
+            toast(`Calendario: ${parts.join(", ")}.`, unmatched > 0 ? "warning" : "success");
+            state.pendingActImport = []; state.pendingActFile = "";
+            render();
+          } catch (err) {
+            toast(formatFirebaseError(err, "Error al importar Calendario.csv."), "error");
+            confirmAct.disabled = false;
+            confirmAct.textContent = `Importar ${state.pendingActImport.length}`;
+          }
+        };
+
+        // Wire Socios (solo admin)
+        const socForm = document.getElementById("socio-form");
+        if (socForm) {
+          socForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const email = document.getElementById("soc-email").value.trim().toLowerCase();
+            const nombre = document.getElementById("soc-nombre").value.trim().slice(0, 100);
+            const rol = document.getElementById("soc-rol").value === "admin" ? "admin" : "socio";
+            if (!EMAIL_REGEX.test(email)) {
+              toast("Introduce un correo electrónico válido.", "warning");
+              return;
+            }
+            const btn = document.getElementById("soc-submit");
+            btn.disabled = true;
+            btn.textContent = "Guardando...";
+            try {
+              await setDoc(doc(db, "usuarios_autorizados", email), {
+                email,
+                nombre: nombre || email.split("@")[0],
+                rol,
+                activo: true,
+                addedBy: state.user.email.toLowerCase(),
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+              });
+              toast(`Acceso concedido a ${email}.`);
+              document.getElementById("soc-email").value = "";
+              document.getElementById("soc-nombre").value = "";
+            } catch (err) {
+              toast(formatFirebaseError(err, "No se pudo autorizar ese correo."), "error");
+            } finally {
+              btn.disabled = false;
+              btn.textContent = "Autorizar";
+            }
+          };
+
+          document.querySelectorAll("[data-toggle-soc]").forEach((b) => {
+            b.onclick = async () => {
+              const s = state.socios.find((x) => x.id === b.dataset.toggleSoc);
+              if (!s) return;
+              try {
+                await updateDoc(doc(db, "usuarios_autorizados", s.id), {
+                  activo: !s.activo,
+                  updatedAt: serverTimestamp()
+                });
+                toast(s.activo ? `Acceso bloqueado para ${s.email}.` : `Acceso reactivado para ${s.email}.`);
+              } catch (err) {
+                toast(formatFirebaseError(err, "Error al actualizar socio."), "error");
+              }
+            };
           });
-          count++;
-        }
-        await batch.commit();
-        toast(`Importados ${count} auditorios.`);
-      };
-      const impAct = document.getElementById("imp-act");
-      if (impAct) impAct.onchange = async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const rows = parseCsv(await file.text());
-        const byName = new Map(state.auditorios.map((a) => [norm(a.nombre), a]));
-        const batch = writeBatch(db);
-        let count = 0;
-        for (const r of rows) {
-          const aud = byName.get(norm(pick(r, ["auditorio","nombre"])));
-          let fecha = pick(r, ["fecha","date"]);
-          const m = fecha.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-          if (m) fecha = `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
-          if (!aud || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) continue;
-          const id = `${aud.id}__${fecha}`;
-          if (state.actuaciones.some((a) => a.id === id)) continue;
-          batch.set(doc(db, "actuaciones", id), {
-            auditorioId: aud.id, auditorioNombre: aud.nombre.slice(0, 150), fecha,
-            hora: pick(r, ["hora"]).slice(0, 10),
-            estado: ["Pendiente","Confirmada","Cancelada","Realizada"].includes(pick(r, ["estado"])) ? pick(r, ["estado"]) : "Pendiente",
-            observaciones: pick(r, ["observaciones","notas"]).slice(0, 2000),
-            ownerId: state.user.uid, updatedByEmail: state.user.email.toLowerCase(),
-            createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+
+          document.querySelectorAll("[data-del-soc]").forEach((b) => {
+            b.onclick = () => {
+              const s = state.socios.find((x) => x.id === b.dataset.delSoc);
+              if (!s) return;
+              confirmDialog(`¿Quitar acceso a ${s.email}?`, "Esta persona ya no podrá entrar hasta que vuelvas a autorizarla.", "Quitar acceso", async () => {
+                await deleteDoc(doc(db, "usuarios_autorizados", s.id));
+                toast("Socio eliminado de la lista.");
+              });
+            };
           });
-          count++;
         }
-        await batch.commit();
-        toast(`Importadas ${count} actuaciones.`);
-      };
+      }
     }
 
     function startListeners() {
       clearSubscriptions();
+      state.loadingData = true;
+      let loadedA = false, loadedB = false;
+      const done = () => { if (loadedA && loadedB) state.loadingData = false; };
+
       state.unsubs.push(
         onSnapshot(query(collection(db, "auditorios"), limit(1000)), (snap) => {
           state.auditorios = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+          loadedA = true; done();
           render();
-        }, () => toast("Error de conexión con Auditorios.", "error"))
+        }, (err) => {
+          loadedA = true; done();
+          toast(formatFirebaseError(err, "Error de conexión con Auditorios."), "error");
+          render();
+        })
       );
+
       state.unsubs.push(
         onSnapshot(query(collection(db, "actuaciones"), limit(2000)), (snap) => {
           state.actuaciones = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.fecha.localeCompare(b.fecha));
+          loadedB = true; done();
           render();
-        }, () => toast("Error de conexión con Calendario.", "error"))
+        }, (err) => {
+          loadedB = true; done();
+          toast(formatFirebaseError(err, "Error de conexión con Calendario."), "error");
+          render();
+        })
       );
+
+      if (state.isAdmin) {
+        state.unsubs.push(
+          onSnapshot(query(collection(db, "usuarios_autorizados"), limit(200)), (snap) => {
+            state.socios = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.email.localeCompare(b.email));
+            if (state.tab === "migracion") render();
+          }, (err) => {
+            toast(formatFirebaseError(err, "Error al cargar la lista de socios."), "error");
+          })
+        );
+      }
     }
 
     onAuthStateChanged(auth, async (u) => {
       state.user = u;
       state.authReady = true;
       clearSubscriptions();
+      state.auditorios = [];
+      state.actuaciones = [];
+      state.socios = [];
+
       if (!u || !u.email || !u.emailVerified) {
-        state.authorized = false; state.isAdmin = false; render(); return;
+        state.authorized = false; state.isAdmin = false; state.checking = false;
+        render();
+        return;
       }
+
       const mail = u.email.toLowerCase();
       if (mail === BOOTSTRAP_ADMIN_EMAIL) {
-        state.authorized = true; state.isAdmin = true; startListeners(); render(); return;
+        state.authorized = true; state.isAdmin = true; state.checking = false;
+        startListeners();
+        render();
+        return;
       }
-      state.checking = true; render();
+
+      state.checking = true;
+      render();
       try {
         const snap = await getDoc(doc(db, "usuarios_autorizados", mail));
         state.authorized = snap.exists() && snap.data().activo === true;
         state.isAdmin = state.authorized && snap.data().rol === "admin";
         if (state.authorized) startListeners();
-      } catch {
+      } catch (err) {
+        toast(formatFirebaseError(err, "Error al verificar autorización."), "error");
         state.authorized = false; state.isAdmin = false;
       } finally {
-        state.checking = false; render();
+        state.checking = false;
+        render();
       }
     });
   </script>
