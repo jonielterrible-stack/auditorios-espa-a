@@ -236,6 +236,18 @@
       const [y, m, d] = iso.split("-").map(Number);
       return new Intl.DateTimeFormat("es-ES", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(y, m - 1, d));
     };
+    const fmtShortDate = (iso) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+      const [y, m, d] = iso.split("-").map(Number);
+      const opts = y === new Date().getFullYear()
+        ? { day: "numeric", month: "short" }
+        : { day: "numeric", month: "short", year: "2-digit" };
+      return new Intl.DateTimeFormat("es-ES", opts).format(new Date(y, m - 1, d)).replace(/\./g, "");
+    };
+    const normalizeFechasLibres = (arr) => {
+      if (!Array.isArray(arr)) return [];
+      return [...new Set(arr.filter((f) => typeof f === "string" && /^\d{4}-\d{2}-\d{2}$/.test(f)))].sort().slice(0, 120);
+    };
     const fmtTimestamp = (ts) => {
       if (!ts || typeof ts.toDate !== "function") return "Recién guardado";
       return new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(ts.toDate());
@@ -510,13 +522,18 @@
               <button type="button" id="m-close" aria-label="Cerrar" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
             </div>
             <div class="flex-1 space-y-5 overflow-y-auto px-5 py-5 text-sm">
-              <div class="grid grid-cols-2 gap-4 border-b border-slate-100 pb-4 sm:grid-cols-5">
-                <div><p class="text-xs text-slate-500">Aforo</p><p class="mt-1 font-mono text-base font-semibold">${aud.aforo > 0 ? fmtInt(aud.aforo) : "—"}</p></div>
-                <div><p class="text-xs text-slate-500">Hora s/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioHoraSinCal)}</p></div>
-                <div><p class="text-xs text-slate-500">Hora c/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioHoraConCal)}</p></div>
-                <div><p class="text-xs text-slate-500">Total s/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioTotalSinCal)}</p></div>
-                <div><p class="text-xs text-slate-500">Total c/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioTotalConCal)}</p></div>
-              </div>
+              ${(() => {
+                const cells = [
+                  `<div><p class="text-xs text-slate-500">Aforo</p><p class="mt-1 font-mono text-base font-semibold">${aud.aforo > 0 ? fmtInt(aud.aforo) : "—"}</p></div>`
+                ];
+                if (aud.precioTotalSinCal > 0) cells.push(`<div><p class="text-xs text-slate-500">Día s/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioTotalSinCal)}</p></div>`);
+                if (aud.precioTotalConCal > 0) cells.push(`<div><p class="text-xs text-slate-500">Día c/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioTotalConCal)}</p></div>`);
+                if (aud.precioHoraSinCal > 0) cells.push(`<div><p class="text-xs text-slate-500">Hora s/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioHoraSinCal)}</p></div>`);
+                if (aud.precioHoraConCal > 0) cells.push(`<div><p class="text-xs text-slate-500">Hora c/cal.</p><p class="mt-1 font-mono text-base font-semibold">${eur(aud.precioHoraConCal)}</p></div>`);
+                if (cells.length === 1) cells.push(`<div><p class="text-xs text-slate-500">Tarifa</p><p class="mt-1 font-mono text-base font-semibold text-slate-400">—</p></div>`);
+                const cols = cells.length >= 4 ? "sm:grid-cols-5" : cells.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2";
+                return `<div class="grid grid-cols-2 gap-4 border-b border-slate-100 pb-4 ${cols}">${cells.join("")}</div>`;
+              })()}
               ${(aud.telefono || aud.email || safeWeb) ? `
                 <section class="space-y-2">
                   <h3 class="text-sm font-semibold text-slate-900">Contacto</h3>
@@ -534,6 +551,25 @@
                     ${aud.camposPersonalizados.map((c) => `<div class="flex items-start justify-between gap-4 py-2 text-sm"><dt class="text-slate-500">${esc(c.clave)}</dt><dd class="text-right font-medium text-slate-900">${esc(c.valor || "—")}</dd></div>`).join("")}
                   </dl>
                 </section>` : ""}
+              ${(() => {
+                const bookedIds = new Set(related.map((ac) => ac.fecha));
+                const freeDates = normalizeFechasLibres(aud.fechasLibres).filter((f) => !bookedIds.has(f));
+                if (freeDates.length === 0) return "";
+                return `
+                  <section class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <h3 class="text-sm font-semibold text-slate-900">Fechas libres disponibles (${freeDates.length})</h3>
+                      <span class="text-[11px] text-slate-500">Pulsa una para reservar</span>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                      ${freeDates.map((f) => `
+                        <button type="button" data-d-free="${esc(f)}" class="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 hover:border-emerald-300 hover:bg-emerald-100">
+                          <span class="font-mono">${esc(fmtShortDate(f))}</span>
+                          <span class="text-[11px] font-medium text-emerald-700">· Reservar</span>
+                        </button>`).join("")}
+                    </div>
+                  </section>`;
+              })()}
               <section class="space-y-2">
                 <div class="flex items-center justify-between">
                   <h3 class="text-sm font-semibold text-slate-900">Fechas registradas (${related.length})</h3>
@@ -570,6 +606,9 @@
       document.getElementById("d-edit").onclick = () => openAuditorioModal(aud);
       document.getElementById("d-res").onclick = () => openActuacionModal(null, aud.id);
       document.getElementById("d-add-date").onclick = () => openActuacionModal(null, aud.id);
+      document.querySelectorAll("[data-d-free]").forEach((btn) => {
+        btn.onclick = () => openActuacionModal(null, aud.id, btn.dataset.dFree);
+      });
       document.querySelectorAll("[data-d-act]").forEach((btn) => {
         btn.onclick = () => {
           const ac = state.actuaciones.find((x) => x.id === btn.dataset.dAct);
@@ -595,6 +634,7 @@
 
     function openAuditorioModal(aud = null) {
       const customRows = aud?.camposPersonalizados?.length ? aud.camposPersonalizados : [];
+      let fechasLibresState = normalizeFechasLibres(aud?.fechasLibres);
       document.getElementById("modal-root").innerHTML = `
         <div class="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/45 backdrop-blur-[2px] sm:items-center sm:p-4" id="m-bg">
           <form id="aud-form" novalidate class="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
@@ -661,6 +701,18 @@
                   <label class="mb-1 block text-xs font-medium text-slate-700">Observaciones</label>
                   <textarea name="observaciones" rows="3" maxlength="4000" placeholder="Dimensiones del escenario, parking, técnico..." class="w-full rounded-xl border border-slate-200 p-3">${esc(aud?.observaciones)}</textarea>
                 </div>
+              </section>
+
+              <section class="space-y-3 border-t border-slate-100 pt-4">
+                <div>
+                  <h3 class="text-sm font-semibold text-slate-900">Fechas libres disponibles</h3>
+                  <p class="text-xs text-slate-500">Apunta las fechas que te ofrece el ayuntamiento. Al reservar una, se quitará automáticamente.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <input type="date" id="fl-picker" class="min-h-[44px] flex-1 rounded-xl border border-slate-200 px-3 font-mono focus:border-[#1e40af] focus:outline-none focus:ring-2 focus:ring-blue-100" />
+                  <button type="button" id="fl-add" class="min-h-[44px] shrink-0 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100">+ Añadir fecha</button>
+                </div>
+                <div id="fl-list" class="flex flex-wrap gap-2"></div>
               </section>
 
               <section class="space-y-3 border-t border-slate-100 pt-4">
@@ -798,6 +850,66 @@
       };
       document.querySelectorAll(".cf-del").forEach((b) => (b.onclick = () => b.closest(".cf-row").remove()));
 
+      // Fechas libres disponibles
+      const flPicker = document.getElementById("fl-picker");
+      const flAddBtn = document.getElementById("fl-add");
+      const flListEl = document.getElementById("fl-list");
+      function renderFechasLibresEditor() {
+        if (!flListEl) return;
+        if (fechasLibresState.length === 0) {
+          flListEl.innerHTML = `<p class="text-xs text-slate-400">Sin fechas libres añadidas.</p>`;
+          return;
+        }
+        flListEl.innerHTML = fechasLibresState.map((f) => {
+          const isBooked = aud && state.actuaciones.some((ac) => ac.id === `${aud.id}__${f}`);
+          return `
+            <span class="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold ${isBooked ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-900"}">
+              <span class="font-mono">${esc(fmtShortDate(f))}</span>
+              ${isBooked ? `<span class="text-[10px] font-medium">(ya reservada)</span>` : ""}
+              <button type="button" data-fl-del="${esc(f)}" aria-label="Quitar ${esc(f)}" class="ml-0.5 flex h-6 w-6 items-center justify-center rounded-lg text-slate-500 hover:bg-white hover:text-red-700">×</button>
+            </span>`;
+        }).join("");
+        flListEl.querySelectorAll("[data-fl-del]").forEach((btn) => {
+          btn.onclick = () => {
+            fechasLibresState = fechasLibresState.filter((f) => f !== btn.dataset.flDel);
+            renderFechasLibresEditor();
+          };
+        });
+      }
+      function addFreeDateFromPicker() {
+        const val = (flPicker?.value || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+          toast("Selecciona una fecha válida en el calendario.", "warning");
+          flPicker?.focus();
+          return;
+        }
+        if (fechasLibresState.includes(val)) {
+          toast("Esa fecha libre ya está en la lista.", "warning");
+          return;
+        }
+        if (fechasLibresState.length >= 120) {
+          toast("Máximo 120 fechas libres por auditorio.", "warning");
+          return;
+        }
+        if (aud && state.actuaciones.some((ac) => ac.id === `${aud.id}__${val}`)) {
+          toast("Aviso: esa fecha ya está reservada en el calendario.", "warning");
+        }
+        fechasLibresState.push(val);
+        fechasLibresState.sort();
+        flPicker.value = "";
+        renderFechasLibresEditor();
+      }
+      if (flAddBtn) flAddBtn.onclick = addFreeDateFromPicker;
+      if (flPicker) {
+        flPicker.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            addFreeDateFromPicker();
+          }
+        });
+      }
+      renderFechasLibresEditor();
+
       if (aud) {
         document.getElementById("aud-del").onclick = () => deleteAuditorioWithConfirm(aud);
       }
@@ -843,6 +955,7 @@
           web: String(fd.get("web") || "").trim().slice(0, 300),
           observaciones: String(fd.get("observaciones") || "").trim().slice(0, 4000),
           camposPersonalizados: cf,
+          fechasLibres: fechasLibresState,
           updatedByEmail: state.user.email.toLowerCase(),
           updatedAt: serverTimestamp()
         };
@@ -1015,6 +1128,7 @@
         submitBtn.textContent = "Guardando...";
 
         try {
+          let removedFreeCount = 0;
           if (isEditing) {
             const fecha = String(fd.get("fecha") || "").trim();
             if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new Error("BAD_DATE");
@@ -1029,7 +1143,10 @@
             } else {
               await runTransaction(db, async (tx) => {
                 const ref = doc(db, "actuaciones", newId);
-                if ((await tx.get(ref)).exists()) throw new Error(`DUP:${fecha}`);
+                const audRef = doc(db, "auditorios", aud.id);
+                const existingAct = await tx.get(ref);
+                const audSnap = await tx.get(audRef);
+                if (existingAct.exists()) throw new Error(`DUP:${fecha}`);
                 tx.set(ref, {
                   auditorioId: aud.id,
                   auditorioNombre: aud.nombre.slice(0, 150),
@@ -1040,6 +1157,17 @@
                   updatedAt: serverTimestamp()
                 });
                 tx.delete(doc(db, "actuaciones", ac.id));
+                if (audSnap.exists()) {
+                  const curFree = normalizeFechasLibres(audSnap.data().fechasLibres);
+                  if (curFree.includes(fecha)) {
+                    removedFreeCount = 1;
+                    tx.update(audRef, {
+                      fechasLibres: curFree.filter((f) => f !== fecha),
+                      updatedByEmail: state.user.email.toLowerCase(),
+                      updatedAt: serverTimestamp()
+                    });
+                  }
+                }
               });
             }
           } else {
@@ -1047,6 +1175,8 @@
             const targetFechas = fechasList.length > 0 ? fechasList : (fallbackDate ? [fallbackDate] : []);
             if (targetFechas.length === 0) throw new Error("BAD_DATE");
             await runTransaction(db, async (tx) => {
+              const audRef = doc(db, "auditorios", aud.id);
+              const audSnap = await tx.get(audRef);
               for (const f of targetFechas) {
                 if ((await tx.get(doc(db, "actuaciones", `${aud.id}__${f}`))).exists()) {
                   throw new Error(`DUP:${f}`);
@@ -1063,10 +1193,28 @@
                   updatedAt: serverTimestamp()
                 });
               }
+              if (audSnap.exists()) {
+                const curFree = normalizeFechasLibres(audSnap.data().fechasLibres);
+                const nextFree = curFree.filter((f) => !targetFechas.includes(f));
+                removedFreeCount = curFree.length - nextFree.length;
+                if (removedFreeCount > 0) {
+                  tx.update(audRef, {
+                    fechasLibres: nextFree,
+                    updatedByEmail: state.user.email.toLowerCase(),
+                    updatedAt: serverTimestamp()
+                  });
+                }
+              }
             });
           }
           closeModal();
-          toast("Actuación guardada correctamente.");
+          toast(
+            removedFreeCount > 0
+              ? (removedFreeCount === 1
+                  ? "Reserva guardada y fecha retirada de disponibles."
+                  : `Reservas guardadas y ${removedFreeCount} fechas retiradas de disponibles.`)
+              : "Actuación guardada correctamente."
+          );
         } catch (err) {
           let msg;
           if (err.message === "BAD_DATE") msg = "Selecciona al menos una fecha válida.";
@@ -1149,12 +1297,80 @@
             <button type="button" data-open-aud="${esc(a.id)}" class="w-full text-left">
               <h2 class="font-display text-base font-bold leading-snug text-slate-900">${esc(a.nombre)}</h2>
               <p class="mt-1 truncate text-xs text-slate-500">${esc(locText)}</p>
-              <div class="mt-4 grid grid-cols-3 gap-3 border-t border-slate-100 pt-3.5 text-xs">
-                <div><p class="text-slate-400">Hora s/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioHoraSinCal)}</p></div>
-                <div><p class="text-slate-400">Hora c/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioHoraConCal)}</p></div>
-                <div><p class="text-slate-400">Aforo</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${a.aforo > 0 ? fmtInt(a.aforo) : "—"}</p></div>
-              </div>
+              ${(() => {
+                const hasHoraSin = a.precioHoraSinCal > 0;
+                const hasHoraCon = a.precioHoraConCal > 0;
+                const hasHora = hasHoraSin || hasHoraCon;
+                const hasDiaSin = a.precioTotalSinCal > 0;
+                const hasDiaCon = a.precioTotalConCal > 0;
+                const hasDia = hasDiaSin || hasDiaCon;
+                const aforoHtml = `<div><p class="text-slate-400">Aforo</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${a.aforo > 0 ? fmtInt(a.aforo) : "—"}</p></div>`;
+
+                // Caso 1: Solo tarifa por día / jornada completa (sin guiones de hora)
+                if (!hasHora && hasDia) {
+                  const items = [];
+                  if (hasDiaSin && hasDiaCon) {
+                    items.push(`<div><p class="text-slate-400">Día s/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioTotalSinCal)}</p></div>`);
+                    items.push(`<div><p class="text-slate-400">Día c/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioTotalConCal)}</p></div>`);
+                    items.push(aforoHtml);
+                    return `<div class="mt-4 grid grid-cols-3 gap-3 border-t border-slate-100 pt-3.5 text-xs">${items.join("")}</div>`;
+                  }
+                  if (hasDiaSin) {
+                    items.push(`<div><p class="text-slate-400">Día / jornada s/cal.</p><p class="mt-0.5 font-mono text-sm font-semibold text-slate-900">${eur(a.precioTotalSinCal)}</p></div>`);
+                  } else {
+                    items.push(`<div><p class="text-slate-400">Día / jornada c/cal.</p><p class="mt-0.5 font-mono text-sm font-semibold text-slate-900">${eur(a.precioTotalConCal)}</p></div>`);
+                  }
+                  items.push(aforoHtml);
+                  return `<div class="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3.5 text-xs">${items.join("")}</div>`;
+                }
+
+                // Caso 2: Tiene tarifa por día y también por hora (mostrar ambas, solo campos con valor)
+                if (hasHora && hasDia) {
+                  const items = [];
+                  if (hasDiaSin) items.push(`<div><p class="text-slate-400">Día s/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioTotalSinCal)}</p></div>`);
+                  if (hasDiaCon) items.push(`<div><p class="text-slate-400">Día c/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioTotalConCal)}</p></div>`);
+                  if (hasHoraSin) items.push(`<div><p class="text-slate-400">Hora s/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioHoraSinCal)}</p></div>`);
+                  if (hasHoraCon) items.push(`<div><p class="text-slate-400">Hora c/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioHoraConCal)}</p></div>`);
+                  items.push(aforoHtml);
+                  const cols = items.length >= 4 ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-3";
+                  return `<div class="mt-4 grid ${cols} gap-3 border-t border-slate-100 pt-3.5 text-xs">${items.join("")}</div>`;
+                }
+
+                // Caso 3: Solo tarifa por hora (comportamiento habitual)
+                if (hasHora) {
+                  return `
+                    <div class="mt-4 grid grid-cols-3 gap-3 border-t border-slate-100 pt-3.5 text-xs">
+                      <div><p class="text-slate-400">Hora s/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioHoraSinCal)}</p></div>
+                      <div><p class="text-slate-400">Hora c/cal.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">${eur(a.precioHoraConCal)}</p></div>
+                      ${aforoHtml}
+                    </div>`;
+                }
+
+                // Caso 4: Sin precios registrados aún
+                return `
+                  <div class="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3.5 text-xs">
+                    <div><p class="text-slate-400">Tarifa</p><p class="mt-0.5 font-mono font-semibold text-slate-400">Sin precio</p></div>
+                    ${aforoHtml}
+                  </div>`;
+              })()}
             </button>
+            ${(() => {
+              const freeDates = normalizeFechasLibres(a.fechasLibres).filter(
+                (f) => !state.actuaciones.some((ac) => ac.id === `${a.id}__${f}`)
+              );
+              if (freeDates.length === 0) return "";
+              return `
+                <div class="mt-3.5 border-t border-slate-100 pt-3">
+                  <p class="mb-2 text-[11px] font-medium text-emerald-800">Fechas libres · pulsa para reservar</p>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${freeDates.map((f) => `
+                      <button type="button" data-res-free-aud="${esc(a.id)}" data-res-free-date="${esc(f)}" title="Reservar el ${esc(fmtDate(f))}" class="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-900 transition hover:border-emerald-300 hover:bg-emerald-100">
+                        <span class="font-mono">${esc(fmtShortDate(f))}</span>
+                        <span class="text-emerald-700">· Reservar</span>
+                      </button>`).join("")}
+                  </div>
+                </div>`;
+            })()}
             <div class="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
               <span class="truncate text-slate-500">${nextEv ? `Próxima: ${esc(fmtDate(nextEv.fecha))} · ${esc(nextEv.estado)}` : "Sin próximas fechas"}</span>
               <div class="flex shrink-0 items-center gap-1">
@@ -1179,6 +1395,9 @@
       });
       container.querySelectorAll("[data-res-aud]").forEach((b) => {
         b.onclick = () => openActuacionModal(null, b.dataset.resAud);
+      });
+      container.querySelectorAll("[data-res-free-aud]").forEach((b) => {
+        b.onclick = () => openActuacionModal(null, b.dataset.resFreeAud, b.dataset.resFreeDate);
       });
     }
 
@@ -1373,10 +1592,37 @@
 
       // Estadísticas
       const totalAud = state.auditorios.length;
-      const withP = state.auditorios.filter((a) => a.precioHoraSinCal > 0);
-      const avgP = withP.length ? withP.reduce((s, a) => s + a.precioHoraSinCal, 0) / withP.length : 0;
-      const withPCon = state.auditorios.filter((a) => a.precioHoraConCal > 0);
-      const avgPCon = withPCon.length ? withPCon.reduce((s, a) => s + a.precioHoraConCal, 0) / withPCon.length : 0;
+      const withHoraSin = state.auditorios.filter((a) => a.precioHoraSinCal > 0);
+      const avgHoraSin = withHoraSin.length ? withHoraSin.reduce((s, a) => s + a.precioHoraSinCal, 0) / withHoraSin.length : 0;
+      const withHoraCon = state.auditorios.filter((a) => a.precioHoraConCal > 0);
+      const avgHoraCon = withHoraCon.length ? withHoraCon.reduce((s, a) => s + a.precioHoraConCal, 0) / withHoraCon.length : 0;
+      const withDiaSin = state.auditorios.filter((a) => a.precioTotalSinCal > 0);
+      const avgDiaSin = withDiaSin.length ? withDiaSin.reduce((s, a) => s + a.precioTotalSinCal, 0) / withDiaSin.length : 0;
+      const withDiaCon = state.auditorios.filter((a) => a.precioTotalConCal > 0);
+      const avgDiaCon = withDiaCon.length ? withDiaCon.reduce((s, a) => s + a.precioTotalConCal, 0) / withDiaCon.length : 0;
+
+      const hasAnyHora = withHoraSin.length > 0 || withHoraCon.length > 0;
+      const hasAnyDia = withDiaSin.length > 0 || withDiaCon.length > 0;
+      let kpiPriceLabel = "Precio medio / hora";
+      let kpiPriceValue = "—";
+      const kpiPriceSubs = [];
+      if (hasAnyHora) {
+        kpiPriceValue = avgHoraSin > 0 ? eur(avgHoraSin) : eur(avgHoraCon);
+        if (avgHoraSin > 0 && avgHoraCon > 0) kpiPriceSubs.push(`Con cal.: ${eur(avgHoraCon)}`);
+        else if (avgHoraSin === 0 && avgHoraCon > 0) kpiPriceSubs.push("Con climatización");
+        if (hasAnyDia) {
+          const diaMain = avgDiaSin > 0 ? `Día: ${eur(avgDiaSin)}` : `Día c/cal.: ${eur(avgDiaCon)}`;
+          const diaExtra = avgDiaSin > 0 && avgDiaCon > 0 ? ` · c/cal. ${eur(avgDiaCon)}` : "";
+          kpiPriceSubs.push(diaMain + diaExtra);
+        }
+      } else if (hasAnyDia) {
+        kpiPriceLabel = "Precio medio / día";
+        kpiPriceValue = avgDiaSin > 0 ? eur(avgDiaSin) : eur(avgDiaCon);
+        if (avgDiaSin > 0 && avgDiaCon > 0) kpiPriceSubs.push(`Con cal.: ${eur(avgDiaCon)}`);
+        else if (avgDiaSin === 0 && avgDiaCon > 0) kpiPriceSubs.push("Con climatización");
+        else kpiPriceSubs.push("Jornada completa");
+      }
+
       const totalAforo = state.auditorios.reduce((s, a) => s + (a.aforo || 0), 0);
       const ccaaCount = new Set(state.auditorios.map((a) => a.ccaa).filter(Boolean)).size;
 
@@ -1433,7 +1679,7 @@
               ${state.tab !== "migracion" ? `
                 <section class="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
                   <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs font-medium text-slate-500">Total auditorios</p><p class="mt-1.5 font-mono text-2xl font-semibold">${fmtInt(totalAud)}</p></div>
-                  <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs font-medium text-slate-500">Precio medio / hora</p><p class="mt-1.5 font-mono text-2xl font-semibold">${eur(avgP)}</p>${avgPCon > 0 ? `<p class="mt-0.5 font-mono text-[11px] text-slate-500">Con cal.: ${eur(avgPCon)}</p>` : ""}</div>
+                  <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs font-medium text-slate-500">${esc(kpiPriceLabel)}</p><p class="mt-1.5 font-mono text-2xl font-semibold">${esc(kpiPriceValue)}</p>${kpiPriceSubs.map((s) => `<p class="mt-0.5 font-mono text-[11px] text-slate-500">${esc(s)}</p>`).join("")}</div>
                   <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs font-medium text-slate-500">Aforo total</p><p class="mt-1.5 font-mono text-2xl font-semibold">${fmtInt(totalAforo)}</p></div>
                   <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs font-medium text-slate-500">CCAA con registros</p><p class="mt-1.5 font-mono text-2xl font-semibold">${fmtInt(ccaaCount)}</p></div>
                 </section>` : ""}
