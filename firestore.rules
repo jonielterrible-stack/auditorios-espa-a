@@ -1,0 +1,246 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Denegar todo por defecto (seguridad Zero-Trust)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Funciones auxiliares globales
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 160
+        && email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && userEmail() == 'vinadeliaa13@gmail.com';
+    }
+
+    function isAuthorized() {
+      return isBootstrapAdmin() || (
+        isVerified()
+        && exists(/databases/$(database)/documents/usuarios_autorizados/$(userEmail()))
+        && get(/databases/$(database)/documents/usuarios_autorizados/$(userEmail())).data.activo == true
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerified()
+        && exists(/databases/$(database)/documents/usuarios_autorizados/$(userEmail()))
+        && get(/databases/$(database)/documents/usuarios_autorizados/$(userEmail())).data.activo == true
+        && get(/databases/$(database)/documents/usuarios_autorizados/$(userEmail())).data.rol == 'admin'
+      );
+    }
+
+    function isValidUsuarioAutorizado(data, emailId) {
+      return data.keys().hasAll(['email', 'nombre', 'rol', 'activo', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'nombre', 'rol', 'activo', 'addedBy', 'createdAt', 'updatedAt'])
+        && isValidEmail(data.email)
+        && data.email == emailId
+        && data.nombre is string && data.nombre.size() <= 100
+        && data.rol in ['admin', 'socio']
+        && data.activo is bool
+        && data.addedBy is string && data.addedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomFields(listData) {
+      return listData is list
+        && listData.size() <= 25
+        && (
+          listData.size() == 0
+          || (
+            listData[0] is map
+            && listData[0].keys().hasAll(['clave', 'valor'])
+            && listData[0].keys().hasOnly(['clave', 'valor'])
+            && listData[0].clave is string && listData[0].clave.size() <= 80
+            && listData[0].valor is string && listData[0].valor.size() <= 500
+          )
+        );
+    }
+
+    function isValidAuditorio(data) {
+      return data.keys().hasAll([
+          'nombre', 'ccaa', 'provincia', 'municipio', 'localidad',
+          'precioHoraSinCal', 'precioHoraConCal',
+          'precioTotalSinCal', 'precioTotalConCal',
+          'aforo', 'telefono', 'email', 'web', 'observaciones',
+          'camposPersonalizados', 'ownerId', 'updatedByEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'nombre', 'ccaa', 'provincia', 'municipio', 'localidad',
+          'precioHoraSinCal', 'precioHoraConCal',
+          'precioTotalSinCal', 'precioTotalConCal',
+          'aforo', 'telefono', 'email', 'web', 'observaciones',
+          'camposPersonalizados', 'ownerId', 'updatedByEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 150
+        && data.ccaa is string && data.ccaa.size() >= 1 && data.ccaa.size() <= 80
+        && data.provincia is string && data.provincia.size() <= 80
+        && data.municipio is string && data.municipio.size() >= 1 && data.municipio.size() <= 120
+        && data.localidad is string && data.localidad.size() <= 120
+        && data.precioHoraSinCal is number && data.precioHoraSinCal >= 0 && data.precioHoraSinCal <= 1000000
+        && data.precioHoraConCal is number && data.precioHoraConCal >= 0 && data.precioHoraConCal <= 1000000
+        && data.precioTotalSinCal is number && data.precioTotalSinCal >= 0 && data.precioTotalSinCal <= 10000000
+        && data.precioTotalConCal is number && data.precioTotalConCal >= 0 && data.precioTotalConCal <= 10000000
+        && data.aforo is number && data.aforo >= 0 && data.aforo <= 500000
+        && data.telefono is string && data.telefono.size() <= 60
+        && data.email is string && data.email.size() <= 160
+        && data.web is string && data.web.size() <= 300
+        && data.observaciones is string && data.observaciones.size() <= 4000
+        && isValidCustomFields(data.camposPersonalizados)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.updatedByEmail is string && data.updatedByEmail.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActuacion(data) {
+      return data.keys().hasAll([
+          'auditorioId', 'auditorioNombre', 'fecha', 'hora',
+          'estado', 'observaciones', 'ownerId', 'updatedByEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'auditorioId', 'auditorioNombre', 'fecha', 'hora',
+          'estado', 'observaciones', 'ownerId', 'updatedByEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.auditorioId)
+        && data.auditorioNombre is string && data.auditorioNombre.size() >= 1 && data.auditorioNombre.size() <= 150
+        && data.fecha is string && data.fecha.size() == 10 && data.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.hora is string && data.hora.size() <= 10
+        && data.estado in ['Pendiente', 'Confirmada', 'Cancelada', 'Realizada']
+        && data.observaciones is string && data.observaciones.size() <= 2000
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.updatedByEmail is string && data.updatedByEmail.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /usuarios_autorizados/{emailId} {
+      allow get: if isVerified() && isValidEmail(emailId) && (emailId == userEmail() || isAdmin());
+      allow list: if isAdmin() && resource.data.email is string;
+
+      allow create: if isAdmin()
+        && isValidEmail(emailId)
+        && isValidUsuarioAutorizado(incoming(), emailId)
+        && incoming().addedBy == userEmail()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidUsuarioAutorizado(incoming(), emailId)
+        && isAdmin()
+        && isValidEmail(emailId)
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().addedBy == existing().addedBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'rol', 'activo', 'updatedAt']);
+
+      allow delete: if isAdmin()
+        && isValidEmail(emailId)
+        && emailId != 'vinadeliaa13@gmail.com';
+    }
+
+    match /auditorios/{auditorioId} {
+      allow get: if isAuthorized() && isValidId(auditorioId);
+      allow list: if isAuthorized() && resource.data.nombre is string;
+
+      allow create: if isAuthorized()
+        && isValidId(auditorioId)
+        && isValidAuditorio(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedByEmail == userEmail()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidAuditorio(incoming())
+        && isAuthorized()
+        && isValidId(auditorioId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedByEmail == userEmail()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nombre', 'ccaa', 'provincia', 'municipio', 'localidad',
+          'precioHoraSinCal', 'precioHoraConCal',
+          'precioTotalSinCal', 'precioTotalConCal',
+          'aforo', 'telefono', 'email', 'web', 'observaciones',
+          'camposPersonalizados', 'updatedByEmail', 'updatedAt'
+        ]);
+
+      allow delete: if isAuthorized() && isValidId(auditorioId);
+    }
+
+    match /actuaciones/{actuacionId} {
+      allow get: if isAuthorized() && isValidId(actuacionId);
+      allow list: if isAuthorized() && resource.data.fecha is string;
+
+      allow create: if isAuthorized()
+        && isValidId(actuacionId)
+        && isValidActuacion(incoming())
+        && actuacionId == incoming().auditorioId + '__' + incoming().fecha
+        && exists(/databases/$(database)/documents/auditorios/$(incoming().auditorioId))
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedByEmail == userEmail()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidActuacion(incoming())
+        && isAuthorized()
+        && isValidId(actuacionId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().auditorioId == existing().auditorioId
+        && incoming().fecha == existing().fecha
+        && incoming().updatedByEmail == userEmail()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'auditorioNombre', 'hora', 'estado', 'observaciones',
+          'updatedByEmail', 'updatedAt'
+        ]);
+
+      allow delete: if isAuthorized() && isValidId(actuacionId);
+    }
+  }
+}

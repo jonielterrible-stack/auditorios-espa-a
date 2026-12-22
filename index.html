@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Auditorios España</title>
+  <meta name="description" content="Gestión compartida de auditorios y calendario de actuaciones en España con Firebase y soporte PWA." />
+  <meta name="theme-color" content="#1e40af" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Auditorios" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'DM Sans', system-ui, sans-serif; }
+    h1, h2, h3, .font-display { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+    .font-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+    .pb-safe { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+  </style>
+</head>
+<body class="bg-[#f8f9fb] text-slate-900 min-h-screen antialiased">
+
+  <div id="app-root" class="min-h-screen flex flex-col items-center justify-center p-6">
+    <div class="h-9 w-9 animate-spin rounded-full border-2 border-slate-200 border-t-[#1e40af]"></div>
+    <p class="mt-3 text-sm font-medium text-slate-600">Cargando Auditorios España...</p>
+  </div>
+
+  <!-- Contenedor de toasts -->
+  <div id="toast-root" class="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-4 md:bottom-6 md:items-end"></div>
+
+  <!-- Contenedor de modales -->
+  <div id="modal-root"></div>
+
+  <script type="module">
+    // =========================================================================
+    // CONFIGURACIÓN DE FIREBASE (pega aquí los datos de tu proyecto si creas otro)
+    // =========================================================================
+    const FIREBASE_CONFIG = {
+      projectId: "phrasal-segment-p3kqt",
+      appId: "1:767039104688:web:f6b9521056f70c9be57d75",
+      apiKey: "AIzaSyD9ldlL2MQD7IYwE2mBTIKJfCeSryiDkW4",
+      authDomain: "phrasal-segment-p3kqt.firebaseapp.com",
+      firestoreDatabaseId: "ai-studio-a1ec8291-a414-436a-9874-34fa3da9b3c2",
+      storageBucket: "phrasal-segment-p3kqt.firebasestorage.app",
+      messagingSenderId: "767039104688"
+    };
+    const BOOTSTRAP_ADMIN_EMAIL = "vinadeliaa13@gmail.com";
+
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+    import {
+      collection, deleteDoc, doc, getDoc, getFirestore, limit, onSnapshot, query,
+      runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch
+    } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+    const app = initializeApp(FIREBASE_CONFIG);
+    const db = getFirestore(app, FIREBASE_CONFIG.firestoreDatabaseId || undefined);
+    const auth = getAuth(app);
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+
+    // Registrar Service Worker para PWA
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+
+    // Catálogo compacto de municipios de España para autocompletado
+    const CCAA_LIST = [
+      "Andalucía","Aragón","Asturias","Cantabria","Castilla y León","Castilla-La Mancha",
+      "Cataluña","Ceuta","Comunidad de Madrid","Comunidad Valenciana","Extremadura",
+      "Galicia","Islas Baleares","Islas Canarias","La Rioja","Melilla","Navarra",
+      "País Vasco","Región de Murcia"
+    ];
+    const MUNICIPIOS = [
+      ["Madrid","Madrid","Comunidad de Madrid"],["Barcelona","Barcelona","Cataluña"],
+      ["Valencia","Valencia","Comunidad Valenciana"],["Sevilla","Sevilla","Andalucía"],
+      ["Zaragoza","Zaragoza","Aragón"],["Málaga","Málaga","Andalucía"],
+      ["Murcia","Murcia","Región de Murcia"],["Palma","Islas Baleares","Islas Baleares"],
+      ["Las Palmas de Gran Canaria","Las Palmas","Islas Canarias"],["Bilbao","Vizcaya","País Vasco"],
+      ["Alicante","Alicante","Comunidad Valenciana"],["Córdoba","Córdoba","Andalucía"],
+      ["Valladolid","Valladolid","Castilla y León"],["Vigo","Pontevedra","Galicia"],
+      ["Gijón","Asturias","Asturias"],["Granada","Granada","Andalucía"],
+      ["A Coruña","A Coruña","Galicia"],["Vitoria-Gasteiz","Álava","País Vasco"],
+      ["Elche","Alicante","Comunidad Valenciana"],["Oviedo","Asturias","Asturias"],
+      ["Cartagena","Murcia","Región de Murcia"],["Jerez de la Frontera","Cádiz","Andalucía"],
+      ["Pamplona","Navarra","Navarra"],["Almería","Almería","Andalucía"],
+      ["San Sebastián","Guipúzcoa","País Vasco"],["Burgos","Burgos","Castilla y León"],
+      ["Santander","Cantabria","Cantabria"],["Castellón de la Plana","Castellón","Comunidad Valenciana"],
+      ["Albacete","Albacete","Castilla-La Mancha"],["Logroño","La Rioja","La Rioja"],
+      ["Badajoz","Badajoz","Extremadura"],["Salamanca","Salamanca","Castilla y León"],
+      ["Huelva","Huelva","Andalucía"],["Lleida","Lleida","Cataluña"],
+      ["Tarragona","Tarragona","Cataluña"],["León","León","Castilla y León"],
+      ["Cádiz","Cádiz","Andalucía"],["Jaén","Jaén","Andalucía"],
+      ["Ourense","Ourense","Galicia"],["Girona","Girona","Cataluña"],
+      ["Lugo","Lugo","Galicia"],["Santiago de Compostela","A Coruña","Galicia"],
+      ["Cáceres","Cáceres","Extremadura"],["Toledo","Toledo","Castilla-La Mancha"],
+      ["Guadalajara","Guadalajara","Castilla-La Mancha"],["Cuenca","Cuenca","Castilla-La Mancha"],
+      ["Ciudad Real","Ciudad Real","Castilla-La Mancha"],["Pontevedra","Pontevedra","Galicia"],
+      ["Palencia","Palencia","Castilla y León"],["Segovia","Segovia","Castilla y León"],
+      ["Ávila","Ávila","Castilla y León"],["Soria","Soria","Castilla y León"],
+      ["Zamora","Zamora","Castilla y León"],["Huesca","Huesca","Aragón"],
+      ["Teruel","Teruel","Aragón"],["Mérida","Badajoz","Extremadura"],
+      ["Santa Cruz de Tenerife","Santa Cruz de Tenerife","Islas Canarias"],
+      ["Ceuta","Ceuta","Ceuta"],["Melilla","Melilla","Melilla"]
+    ];
+
+    // Estado global
+    const state = {
+      user: null,
+      authReady: false,
+      checking: false,
+      authorized: false,
+      isAdmin: false,
+      tab: "auditorios",
+      calMode: "calendario",
+      auditorios: [],
+      actuaciones: [],
+      socios: [],
+      search: "",
+      fCcaa: "",
+      fMunicipio: "",
+      fEstado: "Todas",
+      cursorYear: new Date().getFullYear(),
+      cursorMonth: new Date().getMonth(),
+      selectedDay: new Date().toISOString().slice(0, 10),
+      unsubs: []
+    };
+
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const norm = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    const num = (v) => {
+      if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : 0;
+      const cleaned = String(v ?? "").replace(/[€$\s]/g, "").replace(/\.(?=\d{3}(?:[,.]|$))/g, "").replace(",", ".");
+      const p = parseFloat(cleaned);
+      return Number.isFinite(p) && p >= 0 ? p : 0;
+    };
+    const eur = (n) => n > 0 ? new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n) : "—";
+    const fmtInt = (n) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(n || 0);
+    const fmtDate = (iso) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+      const [y, m, d] = iso.split("-").map(Number);
+      return new Intl.DateTimeFormat("es-ES", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(y, m - 1, d));
+    };
+
+    function toast(text, type = "success") {
+      const root = document.getElementById("toast-root");
+      const el = document.createElement("div");
+      const border = type === "error" ? "border-red-200" : type === "warning" ? "border-amber-200" : "border-emerald-200";
+      el.className = `pointer-events-auto flex w-full max-w-sm items-center gap-2 rounded-xl border ${border} bg-white px-4 py-3 text-sm font-medium text-slate-900 shadow-lg`;
+      el.textContent = text;
+      root.appendChild(el);
+      setTimeout(() => el.remove(), 4200);
+    }
+
+    function clearSubscriptions() {
+      state.unsubs.forEach((fn) => fn());
+      state.unsubs = [];
+    }
+
+    function parseCsv(text) {
+      const clean = text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      const firstLine = clean.split("\n")[0] || "";
+      const delim = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ";" : ",";
+      const rows = [];
+      let row = [], field = "", inQ = false;
+      for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i], nx = clean[i + 1];
+        if (inQ) {
+          if (ch === '"' && nx === '"') { field += '"'; i++; }
+          else if (ch === '"') inQ = false;
+          else field += ch;
+        } else if (ch === '"') inQ = true;
+        else if (ch === delim) { row.push(field.trim()); field = ""; }
+        else if (ch === "\n") { row.push(field.trim()); if (row.some(Boolean)) rows.push(row); row = []; field = ""; }
+        else field += ch;
+      }
+      row.push(field.trim());
+      if (row.some(Boolean)) rows.push(row);
+      if (rows.length < 2) return [];
+      const headers = rows[0];
+      return rows.slice(1).map((r) => Object.fromEntries(headers.map((h, i) => [h, r[i] || ""])));
+    }
+
+    function pick(obj, keys) {
+      const entries = Object.entries(obj);
+      for (const k of keys) {
+        const exact = entries.find(([ek]) => norm(ek) === norm(k));
+        if (exact && exact[1]) return exact[1];
+      }
+      for (const k of keys) {
+        const part = entries.find(([ek]) => norm(ek).includes(norm(k)));
+        if (part && part[1]) return part[1];
+      }
+      return "";
+    }
+
+    function exportCsv(filename, headers, rows) {
+      const escCell = (v) => {
+        const s = String(v ?? "");
+        return /[;"\n\r,]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const csv = "\uFEFF" + [headers.map(escCell).join(";"), ...rows.map((r) => r.map(escCell).join(";"))].join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+      a.download = filename;
+      a.click();
+    }
+
+    function closeModal() {
+      document.getElementById("modal-root").innerHTML = "";
+    }
+
+    function confirmDialog(title, desc, onYes) {
+      document.getElementById("modal-root").innerHTML = `
+        <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4" id="modal-bg">
+          <div class="w-full max-w-md rounded-t-3xl bg-white p-6 pb-safe shadow-xl sm:rounded-2xl sm:pb-6">
+            <h3 class="font-display text-base font-bold text-slate-900">${esc(title)}</h3>
+            <p class="mt-2 text-sm text-slate-600">${esc(desc)}</p>
+            <div class="mt-6 flex justify-end gap-2">
+              <button type="button" id="m-cancel" class="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700">Cancelar</button>
+              <button type="button" id="m-ok" class="min-h-[44px] rounded-xl bg-red-700 px-4 text-sm font-semibold text-white">Eliminar</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById("m-cancel").onclick = closeModal;
+      document.getElementById("m-ok").onclick = async () => { closeModal(); await onYes(); };
+    }
+
+    function openAuditorioModal(aud = null) {
+      const customRows = aud?.camposPersonalizados?.length ? aud.camposPersonalizados : [];
+      document.getElementById("modal-root").innerHTML = `
+        <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4">
+          <form id="aud-form" class="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
+            <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <h2 class="font-display text-lg font-bold">${aud ? "Editar auditorio" : "Nuevo auditorio"}</h2>
+              <button type="button" id="m-close" class="h-10 w-10 rounded-xl text-slate-500 hover:bg-slate-100">✕</button>
+            </div>
+            <div class="flex-1 space-y-4 overflow-y-auto p-5 text-sm">
+              <div>
+                <label class="mb-1 block text-xs font-medium text-slate-700">Nombre *</label>
+                <input name="nombre" required maxlength="150" value="${esc(aud?.nombre)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" />
+              </div>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label class="mb-1 block text-xs font-medium text-slate-700">Municipio *</label>
+                  <input list="mun-datalist" name="municipio" id="f-mun" required maxlength="120" value="${esc(aud?.municipio)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" />
+                  <datalist id="mun-datalist">${MUNICIPIOS.map(([m]) => `<option value="${esc(m)}">`).join("")}</datalist>
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs font-medium text-slate-700">Localidad</label>
+                  <input name="localidad" maxlength="120" value="${esc(aud?.localidad)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" />
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs font-medium text-slate-700">Comunidad Autónoma *</label>
+                  <select name="ccaa" id="f-ccaa" required class="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3">
+                    <option value="">Selecciona...</option>
+                    ${CCAA_LIST.map((c) => `<option value="${esc(c)}" ${aud?.ccaa === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs font-medium text-slate-700">Provincia</label>
+                  <input name="provincia" id="f-prov" maxlength="80" value="${esc(aud?.provincia)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" />
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div><label class="mb-1 block text-xs font-medium text-slate-700">€/h sin cal.</label><input type="number" step="any" min="0" name="precioHoraSinCal" value="${aud?.precioHoraSinCal || ""}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                <div><label class="mb-1 block text-xs font-medium text-slate-700">€/h con cal.</label><input type="number" step="any" min="0" name="precioHoraConCal" value="${aud?.precioHoraConCal || ""}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                <div><label class="mb-1 block text-xs font-medium text-slate-700">€ total sin</label><input type="number" step="any" min="0" name="precioTotalSinCal" value="${aud?.precioTotalSinCal || ""}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                <div><label class="mb-1 block text-xs font-medium text-slate-700">€ total con</label><input type="number" step="any" min="0" name="precioTotalConCal" value="${aud?.precioTotalConCal || ""}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+              </div>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                <div><label class="mb-1 block text-xs font-medium text-slate-700">Aforo</label><input type="number" min="0" name="aforo" value="${aud?.aforo || ""}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                <div><label class="mb-1 block text-xs font-medium text-slate-700">Teléfono</label><input name="telefono" maxlength="60" value="${esc(aud?.telefono)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" /></div>
+                <div><label class="mb-1 block text-xs font-medium text-slate-700">Email</label><input name="email" maxlength="160" value="${esc(aud?.email)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" /></div>
+                <div><label class="mb-1 block text-xs font-medium text-slate-700">Web</label><input name="web" maxlength="300" value="${esc(aud?.web)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3" /></div>
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-medium text-slate-700">Observaciones</label>
+                <textarea name="observaciones" rows="3" maxlength="4000" class="w-full rounded-xl border border-slate-200 p-3">${esc(aud?.observaciones)}</textarea>
+              </div>
+              <div class="border-t border-slate-100 pt-3">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs font-semibold text-slate-800">Campos personalizados</span>
+                  <button type="button" id="add-cf" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-[#1e40af]">+ Añadir campo</button>
+                </div>
+                <div id="cf-list" class="space-y-2">
+                  ${customRows.map((c) => `<div class="flex gap-2 cf-row"><input class="cf-k min-h-[40px] w-2/5 rounded-xl border border-slate-200 px-3 text-xs" placeholder="Clave" value="${esc(c.clave)}" /><input class="cf-v min-h-[40px] flex-1 rounded-xl border border-slate-200 px-3 text-xs" placeholder="Valor" value="${esc(c.valor)}" /><button type="button" class="cf-del px-2 text-red-600">✕</button></div>`).join("")}
+                </div>
+              </div>
+            </div>
+            <div class="flex justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5 pb-safe sm:pb-3.5">
+              ${aud ? `<button type="button" id="aud-del" class="min-h-[44px] rounded-xl px-3 text-sm font-semibold text-red-700">Eliminar</button>` : `<div></div>`}
+              <div class="flex gap-2">
+                <button type="button" id="m-cancel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold">Cancelar</button>
+                <button type="submit" class="min-h-[44px] rounded-xl bg-[#1e40af] px-5 text-sm font-semibold text-white">Guardar</button>
+              </div>
+            </div>
+          </form>
+        </div>`;
+      document.getElementById("m-close").onclick = closeModal;
+      document.getElementById("m-cancel").onclick = closeModal;
+      document.getElementById("f-mun").addEventListener("change", (e) => {
+        const match = MUNICIPIOS.find(([m]) => norm(m) === norm(e.target.value));
+        if (match) {
+          document.getElementById("f-prov").value = match[1];
+          document.getElementById("f-ccaa").value = match[2];
+        }
+      });
+      document.getElementById("add-cf").onclick = () => {
+        const row = document.createElement("div");
+        row.className = "flex gap-2 cf-row";
+        row.innerHTML = `<input class="cf-k min-h-[40px] w-2/5 rounded-xl border border-slate-200 px-3 text-xs" placeholder="Clave" /><input class="cf-v min-h-[40px] flex-1 rounded-xl border border-slate-200 px-3 text-xs" placeholder="Valor" /><button type="button" class="cf-del px-2 text-red-600">✕</button>`;
+        row.querySelector(".cf-del").onclick = () => row.remove();
+        document.getElementById("cf-list").appendChild(row);
+      };
+      document.querySelectorAll(".cf-del").forEach((b) => (b.onclick = () => b.closest(".cf-row").remove()));
+      if (aud) {
+        document.getElementById("aud-del").onclick = () => confirmDialog(`¿Eliminar «${aud.nombre}»?`, "Esta acción borrará la ficha del auditorio.", async () => {
+          await deleteDoc(doc(db, "auditorios", aud.id));
+          toast("Auditorio eliminado.");
+        });
+      }
+      document.getElementById("aud-form").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const cf = Array.from(document.querySelectorAll(".cf-row")).map((r) => ({
+          clave: r.querySelector(".cf-k").value.trim().slice(0, 80),
+          valor: r.querySelector(".cf-v").value.trim().slice(0, 500)
+        })).filter((c) => c.clave).slice(0, 25);
+        const payload = {
+          nombre: String(fd.get("nombre")).trim().slice(0, 150),
+          ccaa: String(fd.get("ccaa")).trim().slice(0, 80),
+          provincia: String(fd.get("provincia")).trim().slice(0, 80),
+          municipio: String(fd.get("municipio")).trim().slice(0, 120),
+          localidad: String(fd.get("localidad")).trim().slice(0, 120),
+          precioHoraSinCal: num(fd.get("precioHoraSinCal")),
+          precioHoraConCal: num(fd.get("precioHoraConCal")),
+          precioTotalSinCal: num(fd.get("precioTotalSinCal")),
+          precioTotalConCal: num(fd.get("precioTotalConCal")),
+          aforo: Math.round(num(fd.get("aforo"))),
+          telefono: String(fd.get("telefono")).trim().slice(0, 60),
+          email: String(fd.get("email")).trim().slice(0, 160),
+          web: String(fd.get("web")).trim().slice(0, 300),
+          observaciones: String(fd.get("observaciones")).trim().slice(0, 4000),
+          camposPersonalizados: cf,
+          updatedByEmail: state.user.email.toLowerCase(),
+          updatedAt: serverTimestamp()
+        };
+        try {
+          if (aud) {
+            await updateDoc(doc(db, "auditorios", aud.id), payload);
+          } else {
+            const newId = "aud_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+            await setDoc(doc(db, "auditorios", newId), { ...payload, ownerId: state.user.uid, createdAt: serverTimestamp() });
+          }
+          closeModal();
+          toast("Guardado correctamente.");
+        } catch (err) {
+          console.error(err);
+          toast("Error de conexión al guardar.", "error");
+        }
+      };
+    }
+
+    function openActuacionModal(ac = null, defAudId = "", defFecha = "") {
+      const today = defFecha || new Date().toISOString().slice(0, 10);
+      document.getElementById("modal-root").innerHTML = `
+        <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4">
+          <form id="act-form" class="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
+            <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <h2 class="font-display text-lg font-bold">${ac ? "Editar actuación" : "Nueva actuación"}</h2>
+              <button type="button" id="m-close" class="h-10 w-10 rounded-xl text-slate-500 hover:bg-slate-100">✕</button>
+            </div>
+            <div class="flex-1 space-y-4 overflow-y-auto p-5 text-sm">
+              <div>
+                <label class="mb-1 block text-xs font-medium text-slate-700">Auditorio *</label>
+                <select name="auditorioId" required class="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3">
+                  ${state.auditorios.map((a) => `<option value="${esc(a.id)}" ${(ac?.auditorioId || defAudId) === a.id ? "selected" : ""}>${esc(a.nombre)} (${esc(a.municipio)})</option>`).join("")}
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="mb-1 block text-xs font-medium text-slate-700">Fecha *</label><input type="date" name="fecha" required value="${esc(ac?.fecha || today)}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+                <div><label class="mb-1 block text-xs font-medium text-slate-700">Hora</label><input type="time" name="hora" value="${esc(ac?.hora || "")}" class="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 font-mono" /></div>
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-medium text-slate-700">Estado</label>
+                <select name="estado" class="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3">
+                  ${["Pendiente","Confirmada","Cancelada","Realizada"].map((st) => `<option value="${st}" ${(ac?.estado || "Pendiente") === st ? "selected" : ""}>${st}</option>`).join("")}
+                </select>
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-medium text-slate-700">Observaciones</label>
+                <textarea name="observaciones" rows="3" maxlength="2000" class="w-full rounded-xl border border-slate-200 p-3">${esc(ac?.observaciones)}</textarea>
+              </div>
+            </div>
+            <div class="flex justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5 pb-safe sm:pb-3.5">
+              ${ac ? `<button type="button" id="act-del" class="min-h-[44px] rounded-xl px-3 text-sm font-semibold text-red-700">Eliminar</button>` : `<div></div>`}
+              <div class="flex gap-2">
+                <button type="button" id="m-cancel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold">Cancelar</button>
+                <button type="submit" class="min-h-[44px] rounded-xl bg-[#1e40af] px-5 text-sm font-semibold text-white">Guardar</button>
+              </div>
+            </div>
+          </form>
+        </div>`;
+      document.getElementById("m-close").onclick = closeModal;
+      document.getElementById("m-cancel").onclick = closeModal;
+      if (ac) {
+        document.getElementById("act-del").onclick = () => confirmDialog("¿Eliminar actuación?", `Se borrará el ${fmtDate(ac.fecha)} en ${ac.auditorioNombre}.`, async () => {
+          await deleteDoc(doc(db, "actuaciones", ac.id));
+          toast("Actuación eliminada.");
+        });
+      }
+      document.getElementById("act-form").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const auditorioId = String(fd.get("auditorioId"));
+        const aud = state.auditorios.find((a) => a.id === auditorioId);
+        const fecha = String(fd.get("fecha"));
+        if (!aud || !fecha) return;
+        const newId = `${aud.id}__${fecha}`;
+        try {
+          if (ac && ac.id === newId) {
+            await updateDoc(doc(db, "actuaciones", ac.id), {
+              auditorioNombre: aud.nombre.slice(0, 150),
+              hora: String(fd.get("hora") || "").slice(0, 10),
+              estado: String(fd.get("estado")),
+              observaciones: String(fd.get("observaciones") || "").slice(0, 2000),
+              updatedByEmail: state.user.email.toLowerCase(),
+              updatedAt: serverTimestamp()
+            });
+          } else {
+            await runTransaction(db, async (tx) => {
+              const ref = doc(db, "actuaciones", newId);
+              if ((await tx.get(ref)).exists()) throw new Error("DUP");
+              tx.set(ref, {
+                auditorioId: aud.id,
+                auditorioNombre: aud.nombre.slice(0, 150),
+                fecha,
+                hora: String(fd.get("hora") || "").slice(0, 10),
+                estado: String(fd.get("estado")),
+                observaciones: String(fd.get("observaciones") || "").slice(0, 2000),
+                ownerId: state.user.uid,
+                updatedByEmail: state.user.email.toLowerCase(),
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+              });
+              if (ac) tx.delete(doc(db, "actuaciones", ac.id));
+            });
+          }
+          closeModal();
+          toast("Guardado correctamente.");
+        } catch (err) {
+          toast(err.message === "DUP" ? "Fecha duplicada: ese auditorio ya está ocupado ese día." : "Error al guardar la actuación.", err.message === "DUP" ? "warning" : "error");
+        }
+      };
+    }
+
+    function render() {
+      const root = document.getElementById("app-root");
+      root.className = "min-h-screen bg-[#f8f9fb] text-slate-900";
+
+      if (!state.authReady || state.checking) {
+        root.innerHTML = `<div class="flex min-h-screen flex-col items-center justify-center p-4"><div class="h-9 w-9 animate-spin rounded-full border-2 border-slate-200 border-t-[#1e40af]"></div><p class="mt-3 text-sm text-slate-600">Comprobando acceso...</p></div>`;
+        return;
+      }
+
+      if (!state.user) {
+        root.innerHTML = `
+          <div class="flex min-h-screen items-center justify-center px-4">
+            <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+              <h1 class="font-display text-2xl font-extrabold text-slate-900">Auditorios España</h1>
+              <p class="mt-2 text-sm text-slate-600">Acceso privado para socios. Gestiona fichas de auditorios, tarifas y agenda en tiempo real.</p>
+              <button id="btn-login" class="mt-6 min-h-[48px] w-full rounded-xl bg-[#1e40af] text-sm font-semibold text-white hover:bg-[#1d4ed8]">Entrar con Google</button>
+            </div>
+          </div>`;
+        document.getElementById("btn-login").onclick = () => signInWithPopup(auth, provider).catch(() => toast("No se pudo iniciar sesión.", "error"));
+        return;
+      }
+
+      if (!state.authorized) {
+        root.innerHTML = `
+          <div class="flex min-h-screen items-center justify-center px-4">
+            <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+              <h1 class="font-display text-xl font-bold text-slate-900">Acceso denegado</h1>
+              <p class="mt-2 text-sm text-slate-600">El correo <strong>${esc(state.user.email)}</strong> no está autorizado en <code>usuarios_autorizados</code>.</p>
+              <button id="btn-logout" class="mt-6 min-h-[44px] w-full rounded-xl bg-slate-900 text-sm font-semibold text-white">Cerrar sesión</button>
+            </div>
+          </div>`;
+        document.getElementById("btn-logout").onclick = () => signOut(auth);
+        return;
+      }
+
+      // Estadísticas
+      const totalAud = state.auditorios.length;
+      const withP = state.auditorios.filter((a) => a.precioHoraSinCal > 0);
+      const avgP = withP.length ? withP.reduce((s, a) => s + a.precioHoraSinCal, 0) / withP.length : 0;
+      const totalAforo = state.auditorios.reduce((s, a) => s + (a.aforo || 0), 0);
+      const ccaaCount = new Set(state.auditorios.map((a) => a.ccaa).filter(Boolean)).size;
+
+      // Filtrado auditorios
+      const q = norm(state.search);
+      const filteredAud = state.auditorios.filter((a) => {
+        if (state.fCcaa && a.ccaa !== state.fCcaa) return false;
+        if (state.fMunicipio && a.municipio !== state.fMunicipio) return false;
+        if (q && !norm(`${a.nombre} ${a.ccaa} ${a.provincia} ${a.municipio} ${a.localidad} ${a.observaciones}`).includes(q)) return false;
+        return true;
+      });
+      const ccaasOpt = [...new Set(state.auditorios.map((a) => a.ccaa).filter(Boolean))].sort();
+      const munsOpt = [...new Set(state.auditorios.map((a) => a.municipio).filter(Boolean))].sort();
+
+      // Filtrado actuaciones
+      const filteredAct = state.actuaciones.filter((a) => state.fEstado === "Todas" || a.estado === state.fEstado);
+
+      root.innerHTML = `
+        <header class="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+          <div class="flex items-center gap-6">
+            <span class="font-display text-base font-extrabold text-slate-900">Auditorios España</span>
+            <nav class="hidden md:flex items-center gap-4 text-sm font-semibold">
+              <button data-tab="auditorios" class="${state.tab === "auditorios" ? "text-[#1e40af]" : "text-slate-500"}">Auditorios</button>
+              <button data-tab="calendario" class="${state.tab === "calendario" ? "text-[#1e40af]" : "text-slate-500"}">Calendario</button>
+              <button data-tab="migracion" class="${state.tab === "migracion" ? "text-[#1e40af]" : "text-slate-500"}">Migración / Copias</button>
+            </nav>
+          </div>
+          <div class="flex items-center gap-2">
+            ${state.tab !== "migracion" ? `<button id="btn-new" class="min-h-[40px] rounded-xl bg-[#1e40af] px-3.5 text-xs font-semibold text-white">${state.tab === "auditorios" ? "+ Nuevo" : "+ Fecha"}</button>` : ""}
+            <button id="btn-logout" class="min-h-[40px] rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700">Salir</button>
+          </div>
+        </header>
+
+        <main class="mx-auto max-w-6xl px-4 pb-24 pt-5 sm:px-6">
+          ${state.tab !== "migracion" ? `
+            <div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs text-slate-500">Total auditorios</p><p class="mt-1 font-mono text-2xl font-semibold">${fmtInt(totalAud)}</p></div>
+              <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs text-slate-500">Precio medio / hora</p><p class="mt-1 font-mono text-2xl font-semibold">${eur(avgP)}</p></div>
+              <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs text-slate-500">Aforo total</p><p class="mt-1 font-mono text-2xl font-semibold">${fmtInt(totalAforo)}</p></div>
+              <div class="rounded-2xl border border-slate-200 bg-white p-4"><p class="text-xs text-slate-500">CCAA con registros</p><p class="mt-1 font-mono text-2xl font-semibold">${fmtInt(ccaaCount)}</p></div>
+            </div>` : ""}
+
+          ${state.tab === "auditorios" ? `
+            <div class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input id="s-input" value="${esc(state.search)}" placeholder="Buscar auditorio, localidad..." class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm" />
+              <select id="f-ccaa-sel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">Todas las CCAA</option>${ccaasOpt.map((c) => `<option value="${esc(c)}" ${state.fCcaa === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+              <select id="f-mun-sel" class="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">Todos los municipios</option>${munsOpt.map((m) => `<option value="${esc(m)}" ${state.fMunicipio === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+            </div>
+            <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+              ${filteredAud.map((a) => `
+                <article class="rounded-2xl border border-slate-200 bg-white p-4">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 class="font-display text-base font-bold text-slate-900">${esc(a.nombre)}</h3>
+                      <p class="text-xs text-slate-500">${esc([a.localidad, a.municipio, a.ccaa].filter(Boolean).join(" · "))}</p>
+                    </div>
+                    <button data-edit="${esc(a.id)}" class="min-h-[36px] rounded-lg border border-slate-200 px-2.5 text-xs font-semibold">Editar</button>
+                  </div>
+                  <div class="mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 text-xs">
+                    <div><span class="text-slate-400">Hora s/cal.</span><p class="font-mono font-semibold">${eur(a.precioHoraSinCal)}</p></div>
+                    <div><span class="text-slate-400">Hora c/cal.</span><p class="font-mono font-semibold">${eur(a.precioHoraConCal)}</p></div>
+                    <div><span class="text-slate-400">Aforo</span><p class="font-mono font-semibold">${a.aforo ? fmtInt(a.aforo) : "—"}</p></div>
+                  </div>
+                </article>`).join("") || `<div class="col-span-2 rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Sin auditorios registrados todavía.</div>`}
+            </div>
+          ` : state.tab === "calendario" ? `
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+                <button id="cm-cal" class="rounded-lg px-3 py-2 ${state.calMode === "calendario" ? "bg-white shadow-sm" : "text-slate-600"}">Mes</button>
+                <button id="cm-ag" class="rounded-lg px-3 py-2 ${state.calMode === "agenda" ? "bg-white shadow-sm" : "text-slate-600"}">Agenda (${filteredAct.length})</button>
+              </div>
+              <select id="f-est" class="min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold">
+                ${["Todas","Pendiente","Confirmada","Cancelada","Realizada"].map((s) => `<option value="${s}" ${state.fEstado === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </div>
+            <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+              ${filteredAct.map((ac) => `
+                <button data-edit-act="${esc(ac.id)}" class="flex min-h-[60px] w-full items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 text-left last:border-0 hover:bg-slate-50">
+                  <div><p class="text-sm font-semibold">${esc(ac.auditorioNombre)}</p><p class="text-xs text-slate-500 font-mono">${fmtDate(ac.fecha)} ${ac.hora ? "· " + esc(ac.hora) : ""}</p></div>
+                  <span class="text-xs font-semibold ${ac.estado === "Confirmada" ? "text-emerald-700" : ac.estado === "Cancelada" ? "text-red-700" : ac.estado === "Pendiente" ? "text-amber-700" : "text-slate-600"}">${esc(ac.estado)}</span>
+                </button>`).join("") || `<p class="p-10 text-center text-sm text-slate-500">Sin actuaciones programadas.</p>`}
+            </div>
+          ` : `
+            <div class="space-y-5">
+              <section class="rounded-2xl border border-slate-200 bg-white p-5">
+                <h2 class="font-display text-lg font-bold">Exportar copias CSV</h2>
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <button id="exp-aud" class="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-semibold">Descargar Auditorios.csv</button>
+                  <button id="exp-act" class="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-semibold">Descargar Calendario.csv</button>
+                </div>
+              </section>
+              <section class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div class="rounded-2xl border border-slate-200 bg-white p-5">
+                  <h3 class="font-display text-base font-bold">Importar Auditorios.csv</h3>
+                  <input type="file" id="imp-aud" accept=".csv,text/csv" class="mt-3 block w-full text-sm" />
+                </div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-5">
+                  <h3 class="font-display text-base font-bold">Importar Calendario.csv</h3>
+                  <input type="file" id="imp-act" accept=".csv,text/csv" class="mt-3 block w-full text-sm" />
+                </div>
+              </section>
+            </div>
+          `}
+        </main>
+
+        <nav class="fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-3 border-t border-slate-200 bg-white pb-safe md:hidden text-[11px] font-semibold">
+          <button data-tab="auditorios" class="${state.tab === "auditorios" ? "text-[#1e40af]" : "text-slate-500"}">Auditorios</button>
+          <button data-tab="calendario" class="${state.tab === "calendario" ? "text-[#1e40af]" : "text-slate-500"}">Calendario</button>
+          <button data-tab="migracion" class="${state.tab === "migracion" ? "text-[#1e40af]" : "text-slate-500"}">Copias</button>
+        </nav>`;
+
+      document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.tab; render(); }));
+      const logoutBtn = document.getElementById("btn-logout");
+      if (logoutBtn) logoutBtn.onclick = () => signOut(auth);
+      const newBtn = document.getElementById("btn-new");
+      if (newBtn) newBtn.onclick = () => state.tab === "auditorios" ? openAuditorioModal() : openActuacionModal();
+
+      const sInput = document.getElementById("s-input");
+      if (sInput) sInput.oninput = (e) => { state.search = e.target.value; render(); };
+      const ccaaSel = document.getElementById("f-ccaa-sel");
+      if (ccaaSel) ccaaSel.onchange = (e) => { state.fCcaa = e.target.value; render(); };
+      const munSel = document.getElementById("f-mun-sel");
+      if (munSel) munSel.onchange = (e) => { state.fMunicipio = e.target.value; render(); };
+      document.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => openAuditorioModal(state.auditorios.find((a) => a.id === b.dataset.edit))));
+      document.querySelectorAll("[data-edit-act]").forEach((b) => (b.onclick = () => openActuacionModal(state.actuaciones.find((a) => a.id === b.dataset.editAct))));
+      const fEst = document.getElementById("f-est");
+      if (fEst) fEst.onchange = (e) => { state.fEstado = e.target.value; render(); };
+      const cmCal = document.getElementById("cm-cal");
+      if (cmCal) cmCal.onclick = () => { state.calMode = "calendario"; render(); };
+      const cmAg = document.getElementById("cm-ag");
+      if (cmAg) cmAg.onclick = () => { state.calMode = "agenda"; render(); };
+
+      const expAud = document.getElementById("exp-aud");
+      if (expAud) expAud.onclick = () => exportCsv("Auditorios.csv",
+        ["Nombre","CCAA","Provincia","Municipio","Localidad","Precio Hora Sin Calefacción","Precio Hora Con Calefacción","Precio Total Sin Calefacción","Precio Total Con Calefacción","Aforo","Teléfono","Email","Web","Observaciones"],
+        state.auditorios.map((a) => [a.nombre,a.ccaa,a.provincia,a.municipio,a.localidad,a.precioHoraSinCal,a.precioHoraConCal,a.precioTotalSinCal,a.precioTotalConCal,a.aforo,a.telefono,a.email,a.web,a.observaciones])
+      );
+      const expAct = document.getElementById("exp-act");
+      if (expAct) expAct.onclick = () => exportCsv("Calendario.csv",
+        ["Auditorio","Fecha","Hora","Estado","Observaciones"],
+        state.actuaciones.map((ac) => [ac.auditorioNombre,ac.fecha,ac.hora,ac.estado,ac.observaciones])
+      );
+      const impAud = document.getElementById("imp-aud");
+      if (impAud) impAud.onchange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const rows = parseCsv(await file.text());
+        const batch = writeBatch(db);
+        let count = 0;
+        for (const r of rows) {
+          const nombre = pick(r, ["nombre auditorio","nombre","auditorio"]).slice(0, 150);
+          if (!nombre) continue;
+          const id = "aud_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+          batch.set(doc(db, "auditorios", id), {
+            nombre, ccaa: (pick(r, ["ccaa","comunidad"]) || "Sin especificar").slice(0, 80),
+            provincia: pick(r, ["provincia"]).slice(0, 80),
+            municipio: (pick(r, ["municipio","ciudad","localidad"]) || "Sin especificar").slice(0, 120),
+            localidad: pick(r, ["localidad"]).slice(0, 120),
+            precioHoraSinCal: num(pick(r, ["hora sin"])), precioHoraConCal: num(pick(r, ["hora con"])),
+            precioTotalSinCal: num(pick(r, ["total sin"])), precioTotalConCal: num(pick(r, ["total con"])),
+            aforo: Math.round(num(pick(r, ["aforo","capacidad"]))),
+            telefono: pick(r, ["telefono","tel"]).slice(0, 60), email: pick(r, ["email","correo"]).slice(0, 160),
+            web: pick(r, ["web","url"]).slice(0, 300), observaciones: pick(r, ["observaciones","notas"]).slice(0, 4000),
+            camposPersonalizados: [], ownerId: state.user.uid, updatedByEmail: state.user.email.toLowerCase(),
+            createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+          });
+          count++;
+        }
+        await batch.commit();
+        toast(`Importados ${count} auditorios.`);
+      };
+      const impAct = document.getElementById("imp-act");
+      if (impAct) impAct.onchange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const rows = parseCsv(await file.text());
+        const byName = new Map(state.auditorios.map((a) => [norm(a.nombre), a]));
+        const batch = writeBatch(db);
+        let count = 0;
+        for (const r of rows) {
+          const aud = byName.get(norm(pick(r, ["auditorio","nombre"])));
+          let fecha = pick(r, ["fecha","date"]);
+          const m = fecha.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+          if (m) fecha = `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
+          if (!aud || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) continue;
+          const id = `${aud.id}__${fecha}`;
+          if (state.actuaciones.some((a) => a.id === id)) continue;
+          batch.set(doc(db, "actuaciones", id), {
+            auditorioId: aud.id, auditorioNombre: aud.nombre.slice(0, 150), fecha,
+            hora: pick(r, ["hora"]).slice(0, 10),
+            estado: ["Pendiente","Confirmada","Cancelada","Realizada"].includes(pick(r, ["estado"])) ? pick(r, ["estado"]) : "Pendiente",
+            observaciones: pick(r, ["observaciones","notas"]).slice(0, 2000),
+            ownerId: state.user.uid, updatedByEmail: state.user.email.toLowerCase(),
+            createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+          });
+          count++;
+        }
+        await batch.commit();
+        toast(`Importadas ${count} actuaciones.`);
+      };
+    }
+
+    function startListeners() {
+      clearSubscriptions();
+      state.unsubs.push(
+        onSnapshot(query(collection(db, "auditorios"), limit(1000)), (snap) => {
+          state.auditorios = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+          render();
+        }, () => toast("Error de conexión con Auditorios.", "error"))
+      );
+      state.unsubs.push(
+        onSnapshot(query(collection(db, "actuaciones"), limit(2000)), (snap) => {
+          state.actuaciones = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.fecha.localeCompare(b.fecha));
+          render();
+        }, () => toast("Error de conexión con Calendario.", "error"))
+      );
+    }
+
+    onAuthStateChanged(auth, async (u) => {
+      state.user = u;
+      state.authReady = true;
+      clearSubscriptions();
+      if (!u || !u.email || !u.emailVerified) {
+        state.authorized = false; state.isAdmin = false; render(); return;
+      }
+      const mail = u.email.toLowerCase();
+      if (mail === BOOTSTRAP_ADMIN_EMAIL) {
+        state.authorized = true; state.isAdmin = true; startListeners(); render(); return;
+      }
+      state.checking = true; render();
+      try {
+        const snap = await getDoc(doc(db, "usuarios_autorizados", mail));
+        state.authorized = snap.exists() && snap.data().activo === true;
+        state.isAdmin = state.authorized && snap.data().rol === "admin";
+        if (state.authorized) startListeners();
+      } catch {
+        state.authorized = false; state.isAdmin = false;
+      } finally {
+        state.checking = false; render();
+      }
+    });
+  </script>
+</body>
+</html>
